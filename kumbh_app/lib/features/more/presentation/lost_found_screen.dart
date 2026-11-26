@@ -1,10 +1,12 @@
 import 'dart:convert';
-import 'dart:io';
+// Removed dart:io import for web compatibility
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'dart:typed_data';
 import 'package:image_picker/image_picker.dart';
 import 'package:kumbh_app/app/providers.dart';
+import 'package:kumbh_app/l10n/app_localizations.dart';
 import '../data/lost_found_report_model.dart';
 
 class LostFoundScreen extends ConsumerStatefulWidget {
@@ -26,7 +28,6 @@ class _LostFoundScreenState extends ConsumerState<LostFoundScreen> {
   final descController = TextEditingController();
 
   XFile? _pickedImage;
-  String? _storedBase64;
   bool _uploading = false;
 
   @override
@@ -48,7 +49,6 @@ class _LostFoundScreenState extends ConsumerState<LostFoundScreen> {
     setState(() {
       gender = 'select';
       _pickedImage = null;
-      _storedBase64 = null;
       _uploading = false;
     });
   }
@@ -60,6 +60,7 @@ class _LostFoundScreenState extends ConsumerState<LostFoundScreen> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (BuildContext context) {
+        final l10n = AppLocalizations.of(context)!;
         return SafeArea(
           child: Container(
             padding: const EdgeInsets.all(16),
@@ -77,9 +78,9 @@ class _LostFoundScreenState extends ConsumerState<LostFoundScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                const Text(
-                  'Upload Photo',
-                  style: TextStyle(
+                Text(
+                  l10n.uploadPhoto,
+                  style: const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
                   ),
@@ -97,11 +98,11 @@ class _LostFoundScreenState extends ConsumerState<LostFoundScreen> {
                       child: Text('📷', style: TextStyle(fontSize: 24)),
                     ),
                   ),
-                  title: const Text(
-                    'Take Photo',
-                    style: TextStyle(fontWeight: FontWeight.w600),
+                  title: Text(
+                    l10n.takePhoto,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
-                  subtitle: const Text('Open camera to capture a new photo'),
+                  subtitle: Text(l10n.openCamera),
                   onTap: () async {
                     Navigator.of(context).pop();
                     await _pickImage(ImageSource.camera);
@@ -120,11 +121,11 @@ class _LostFoundScreenState extends ConsumerState<LostFoundScreen> {
                       child: Text('🖼', style: TextStyle(fontSize: 24)),
                     ),
                   ),
-                  title: const Text(
-                    'Choose from Gallery',
-                    style: TextStyle(fontWeight: FontWeight.w600),
+                  title: Text(
+                    l10n.chooseFromGallery,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
-                  subtitle: const Text('Select an existing photo from gallery'),
+                  subtitle: Text(l10n.selectFromGallery),
                   onTap: () async {
                     Navigator.of(context).pop();
                     await _pickImage(ImageSource.gallery);
@@ -154,9 +155,10 @@ class _LostFoundScreenState extends ConsumerState<LostFoundScreen> {
 
       if (fileSize > maxSize) {
         if (mounted) {
+          final l10n = AppLocalizations.of(context)!;
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Image file is too large. Max 10MB.'),
+            SnackBar(
+              content: Text(l10n.imageTooLarge),
               backgroundColor: Colors.red,
             ),
           );
@@ -169,11 +171,10 @@ class _LostFoundScreenState extends ConsumerState<LostFoundScreen> {
       });
     } catch (e) {
       if (mounted) {
+        final l10n = AppLocalizations.of(context)!;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Permission required to access photos. Please enable in your device settings.',
-            ),
+          SnackBar(
+            content: Text(l10n.permissionRequired),
           ),
         );
       }
@@ -187,18 +188,18 @@ class _LostFoundScreenState extends ConsumerState<LostFoundScreen> {
   void _deleteImage() {
     setState(() {
       _pickedImage = null;
-      _storedBase64 = null;
     });
   }
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final reports = ref.watch(lostFoundNotifierProvider);
 
     return Scaffold(
       backgroundColor: const Color(0xFFFFF6E9),
       appBar: AppBar(
-        title: const Text('Lost & Found'),
+        title: Text(l10n.lostAndFound),
         backgroundColor: const Color(0xFFFF7A00),
         foregroundColor: Colors.white,
       ),
@@ -217,7 +218,7 @@ class _LostFoundScreenState extends ConsumerState<LostFoundScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    tabIndex == 0 ? 'Report Lost Person' : 'Report Found/Safe Person',
+                    tabIndex == 0 ? l10n.reportLostPerson : l10n.reportFoundPerson,
                     style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 12),
@@ -225,23 +226,29 @@ class _LostFoundScreenState extends ConsumerState<LostFoundScreen> {
                     key: _formKey,
                     child: Column(
                       children: [
-                        _TextField(controller: nameController, label: 'Full Name', hint: 'Enter full name'),
+                        _TextField(controller: nameController, label: l10n.fullName, hint: l10n.enterFullName),
                         Row(
                           children: [
                             Expanded(
                               child: _TextField(
                                 controller: ageController,
-                                label: 'Age',
-                                hint: 'Age',
+                                label: l10n.age,
+                                hint: l10n.age,
                                 keyboardType: TextInputType.number,
                               ),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: _Dropdown(
-                                label: 'Gender',
+                                label: l10n.gender,
                                 value: gender,
                                 items: const ['select', 'Male', 'Female', 'Other'],
+                                itemLabels: {
+                                  'select': l10n.genderSelect,
+                                  'Male': l10n.genderMale,
+                                  'Female': l10n.genderFemale,
+                                  'Other': l10n.genderOther,
+                                },
                                 onChanged: (v) => setState(() => gender = v ?? 'select'),
                               ),
                             ),
@@ -252,16 +259,16 @@ class _LostFoundScreenState extends ConsumerState<LostFoundScreen> {
                             Expanded(
                               child: _TextField(
                                 controller: locationController,
-                                label: 'Last Seen Location',
-                                hint: 'Last seen location',
+                                label: l10n.lastSeenLocation,
+                                hint: l10n.lastSeenLocation,
                               ),
                             ),
                             const SizedBox(width: 12),
                             Expanded(
                               child: _TextField(
                                 controller: contactController,
-                                label: 'Contact Number',
-                                hint: 'Enter contact',
+                                label: l10n.contactNumber,
+                                hint: l10n.enterContact,
                                 keyboardType: TextInputType.phone,
                               ),
                             ),
@@ -269,8 +276,8 @@ class _LostFoundScreenState extends ConsumerState<LostFoundScreen> {
                         ),
                         _TextField(
                           controller: descController,
-                          label: 'Description',
-                          hint: 'Enter any information related to this person...',
+                          label: l10n.description,
+                          hint: l10n.enterPersonDetails,
                           maxLines: 3,
                         ),
                         const SizedBox(height: 8),
@@ -298,9 +305,10 @@ class _LostFoundScreenState extends ConsumerState<LostFoundScreen> {
                               final contact = contactController.text.trim();
                               final desc = descController.text.trim();
 
+                              final messenger = ScaffoldMessenger.of(context);
                               if (name.isEmpty || ageText.isEmpty || contact.isEmpty) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('Please fill all required fields')),
+                                messenger.showSnackBar(
+                                  SnackBar(content: Text(l10n.fillRequiredFields)),
                                 );
                                 return;
                               }
@@ -313,13 +321,10 @@ class _LostFoundScreenState extends ConsumerState<LostFoundScreen> {
                                 try {
                                   final bytes = await _pickedImage!.readAsBytes();
                                   imageBase64 = base64.encode(bytes);
-                                  _storedBase64 = imageBase64;
                                 } catch (e) {
-                                  if (mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      const SnackBar(content: Text('Failed to process image')),
-                                    );
-                                  }
+                                  messenger.showSnackBar(
+                                    SnackBar(content: Text(l10n.failedToProcessImage)),
+                                  );
                                 } finally {
                                   if (mounted) {
                                     setState(() {
@@ -340,21 +345,34 @@ class _LostFoundScreenState extends ConsumerState<LostFoundScreen> {
                                 imageBase64: imageBase64,
                               );
 
-                              final messenger = ScaffoldMessenger.of(context);
-                              await ref.read(lostFoundNotifierProvider.notifier).addReport(report);
+                              final result = await ref
+                                  .read(lostFoundNotifierProvider.notifier)
+                                  .addReport(report);
+                              if (!mounted) return;
                               _clearForm();
 
+                              final isOnline = result['isOnline'] == true;
+                              final serverStatus = result['status'] as String?;
+
                               messenger.showSnackBar(
-                                const SnackBar(
-                                  content: Text('Report saved offline and queued for synchronization'),
+                                SnackBar(
+                                  content: Text(
+                                    isOnline && serverStatus == 'PENDING_REVIEW'
+                                        ? l10n.reportSubmittedCloud
+                                        : l10n.reportSavedDevice,
+                                  ),
+                                  backgroundColor: isOnline
+                                      ? const Color(0xFF15803D)
+                                      : const Color(0xFFD97706),
+                                  duration: const Duration(seconds: 4),
                                 ),
                               );
                             },
                             child: _uploading
-                                ? const Row(
+                                ? Row(
                                     mainAxisAlignment: MainAxisAlignment.center,
                                     children: [
-                                      SizedBox(
+                                      const SizedBox(
                                         width: 20,
                                         height: 20,
                                         child: CircularProgressIndicator(
@@ -362,16 +380,16 @@ class _LostFoundScreenState extends ConsumerState<LostFoundScreen> {
                                           valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
                                         ),
                                       ),
-                                      SizedBox(width: 12),
+                                      const SizedBox(width: 12),
                                       Text(
-                                        'Processing...',
-                                        style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white),
+                                        l10n.processing,
+                                        style: const TextStyle(fontWeight: FontWeight.w700, color: Colors.white),
                                       ),
                                     ],
                                   )
-                                : const Text(
-                                    'Submit Report',
-                                    style: TextStyle(fontWeight: FontWeight.w700, color: Colors.white),
+                                : Text(
+                                    l10n.submitReport,
+                                    style: const TextStyle(fontWeight: FontWeight.w700, color: Colors.white),
                                   ),
                           ),
                         ),
@@ -383,9 +401,9 @@ class _LostFoundScreenState extends ConsumerState<LostFoundScreen> {
             ),
             const SizedBox(height: 24),
             if (reports.isNotEmpty) ...[
-              const Text(
-                'My Submissions',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+              Text(
+                l10n.mySubmissions,
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 12),
               ListView.builder(
@@ -414,9 +432,59 @@ class _LostFoundScreenState extends ConsumerState<LostFoundScreen> {
                             )
                           : null,
                       title: Text(r.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                      subtitle: Text('${r.isLost ? "Lost" : "Found/Safe"} · ${r.location}'),
+                      subtitle: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('${r.isLost ? "Lost" : "Found/Safe"} · ${r.location}'),
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: r.status == 'APPROVED'
+                                      ? const Color(0xFFDCFCE7)
+                                      : r.status == 'PENDING_REVIEW'
+                                          ? const Color(0xFFFEF3C7)
+                                          : r.status == 'RESOLVED'
+                                              ? const Color(0xFFE0F2FE)
+                                              : const Color(0xFFFFEDD5),
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: Text(
+                                  r.status == 'APPROVED'
+                                      ? l10n.statusApproved
+                                      : r.status == 'PENDING_REVIEW'
+                                          ? l10n.statusPendingReview
+                                          : r.status == 'RESOLVED'
+                                              ? l10n.statusResolved
+                                              : l10n.statusWaitingUpload,
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: r.status == 'APPROVED'
+                                        ? const Color(0xFF15803D)
+                                        : r.status == 'PENDING_REVIEW'
+                                            ? const Color(0xFFB45309)
+                                            : r.status == 'RESOLVED'
+                                                ? const Color(0xFF0369A1)
+                                                : const Color(0xFFC2410C),
+                                  ),
+                                ),
+                              ),
+                              if (r.serverId != null) ...[
+                                const SizedBox(width: 6),
+                                Text(
+                                  '#${r.serverId}',
+                                  style: const TextStyle(fontSize: 11, color: Colors.grey),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ],
+                      ),
                       trailing: Icon(
-                        r.synced ? Icons.cloud_done : Icons.cloud_off,
+                        r.synced ? Icons.cloud_done : Icons.cloud_upload_outlined,
                         color: r.synced ? Colors.green : Colors.orange,
                       ),
                     ),
@@ -448,18 +516,35 @@ class _UploadRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     if (pickedImage != null) {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ClipRRect(
             borderRadius: BorderRadius.circular(12),
-            child: Image.file(
-              File(pickedImage!.path),
-              width: 120,
-              height: 120,
-              fit: BoxFit.cover,
-            ),
+                // Platform‑agnostic preview for web & mobile
+                child: FutureBuilder<Uint8List>(
+                  future: pickedImage!.readAsBytes(),
+                  builder: (context, snapshot) {
+                    if (!snapshot.hasData) {
+                      return const SizedBox(
+                        width: 120,
+                        height: 120,
+                        child: Center(child: CircularProgressIndicator()),
+                      );
+                    }
+                    return ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Image.memory(
+                        snapshot.data!,
+                        width: 120,
+                        height: 120,
+                        fit: BoxFit.cover,
+                      ),
+                    );
+                  },
+                ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -467,9 +552,9 @@ class _UploadRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const SizedBox(height: 4),
-                const Text(
-                  'Photo selected',
-                  style: TextStyle(
+                Text(
+                  l10n.photoSelected,
+                  style: const TextStyle(
                     fontWeight: FontWeight.w600,
                     fontSize: 14,
                   ),
@@ -502,9 +587,9 @@ class _UploadRow extends StatelessWidget {
                           size: 18,
                           color: Color(0xFFFF7A00),
                         ),
-                        label: const Text(
-                          'Replace',
-                          style: TextStyle(
+                        label: Text(
+                          l10n.replace,
+                          style: const TextStyle(
                             color: Color(0xFFFF7A00),
                             fontWeight: FontWeight.w600,
                             fontSize: 13,
@@ -528,9 +613,9 @@ class _UploadRow extends StatelessWidget {
                           size: 18,
                           color: Colors.red,
                         ),
-                        label: const Text(
-                          'Delete',
-                          style: TextStyle(
+                        label: Text(
+                          l10n.deleteLabel,
+                          style: const TextStyle(
                             color: Colors.red,
                             fontWeight: FontWeight.w600,
                             fontSize: 13,
@@ -566,7 +651,7 @@ class _UploadRow extends StatelessWidget {
             const Icon(Icons.upload, color: Color(0xFFFF7A00)),
             const SizedBox(width: 8),
             Text(
-              uploading ? 'Processing image...' : 'Upload Photo',
+              uploading ? l10n.processingImage : l10n.uploadPhoto,
               style: const TextStyle(
                 color: Color(0xFFFF7A00),
                 fontWeight: FontWeight.w600,
@@ -586,6 +671,7 @@ class _SegmentedTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return Container(
       height: 44,
       decoration: BoxDecoration(
@@ -606,7 +692,7 @@ class _SegmentedTabs extends StatelessWidget {
                 ),
                 child: Center(
                   child: Text(
-                    'Report lost',
+                    l10n.reportLostTab,
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
                       color: index == 0 ? const Color(0xFFFF7A00) : Colors.black54,
@@ -627,7 +713,7 @@ class _SegmentedTabs extends StatelessWidget {
                 ),
                 child: Center(
                   child: Text(
-                    'Safe/Found',
+                    l10n.safeFoundTab,
                     style: TextStyle(
                       fontWeight: FontWeight.w600,
                       color: index == 1 ? const Color(0xFFFF7A00) : Colors.black54,
@@ -713,8 +799,15 @@ class _Dropdown extends StatelessWidget {
   final String label;
   final String value;
   final List<String> items;
+  final Map<String, String> itemLabels;
   final ValueChanged<String?> onChanged;
-  const _Dropdown({required this.label, required this.value, required this.items, required this.onChanged});
+  const _Dropdown({
+    required this.label,
+    required this.value,
+    required this.items,
+    required this.itemLabels,
+    required this.onChanged,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -737,7 +830,7 @@ class _Dropdown extends StatelessWidget {
               items: items
                   .map((e) => DropdownMenuItem<String>(
                         value: e,
-                        child: Text(e),
+                        child: Text(itemLabels[e] ?? e),
                       ))
                   .toList(),
               onChanged: onChanged,

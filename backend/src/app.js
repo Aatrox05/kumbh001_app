@@ -1,3 +1,4 @@
+const path = require('path');
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
@@ -44,11 +45,39 @@ const app = express();
 app.set('trust proxy', true);
 
 // Security & Request Payload Controls
-app.use(helmet());
-app.use(cors());
+app.use(helmet({
+  crossOriginResourcePolicy: { policy: "cross-origin" },
+  hsts: process.env.NODE_ENV === 'production' ? {
+    maxAge: 31536000,
+    includeSubDomains: true,
+    preload: true,
+  } : false,
+  noSniff: true,
+  referrerPolicy: { policy: "strict-origin-when-cross-origin" },
+  frameguard: { action: "deny" },
+}));
+// SEC-11: Restrict CORS origins – default to production site, allow local dev hosts via env
+const whitelist = (process.env.CORS_ORIGINS || 'https://kumbhapp.example.com,http://localhost:3000,http://127.0.0.1:3000').split(',');
+const corsOptions = {
+  origin: function (origin, callback) {
+    // Allow non-browser requests (like Postman) with no origin
+    if (!origin) return callback(null, true);
+    if (whitelist.indexOf(origin) !== -1) {
+      return callback(null, true);
+    }
+    const msg = 'The CORS policy for this site does not allow access from the specified Origin.';
+    return callback(new Error(msg), false);
+  },
+  credentials: true,
+};
+app.use(cors(corsOptions));
 app.use(morgan('dev'));
-app.use(express.json({ limit: '100kb' })); // Restrict payload size to prevent DOS
-app.use(express.urlencoded({ extended: true, limit: '100kb' }));
+// Support image uploads (up to 12MB) while preventing extreme denial-of-service payloads
+app.use(express.json({ limit: '12mb' }));
+app.use(express.urlencoded({ extended: true, limit: '12mb' }));
+
+// Static file serving for verified uploads
+app.use('/uploads', express.static(path.join(__dirname, '../public/uploads')));
 
 // Global Rate Limiting
 app.use('/api/', generalLimiter);
@@ -77,6 +106,8 @@ app.use('/api/v1/parking', parkingRoutes);
 app.use(notFoundHandler);
 app.use(errorHandler);
 
+const schedulerService = require('./services/schedulerService');
+
 // Initialize DB and Seed Data before exporting
 initSchema().then(() => {
   seedData();
@@ -90,6 +121,10 @@ initSchema().then(() => {
   }).catch(err => {
     Logger.error('Integrity check failed', { error: err.message });
   });
+
+  // Start automated Kumbh updates ingestion background scheduler
+  schedulerService.start();
+
   Logger.info('Database schema & column migrations completed successfully');
 }).catch(err => {
   Logger.error('Failed to initialize database schema', { error: err.message });

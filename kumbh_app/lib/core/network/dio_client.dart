@@ -1,21 +1,21 @@
+import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
+import '../config/api_config.dart';
 
 class DioClient {
   late final Dio _dio;
   String? _authToken;
 
   DioClient({String? baseUrl}) {
-    // Default to localhost for desktop/web, or 10.0.2.2 for Android emulator
-    final defaultUrl = (defaultTargetPlatform == TargetPlatform.android && !kIsWeb)
-        ? 'http://10.0.2.2:3000/api/v1'
-        : 'http://localhost:3000/api/v1';
-
+    // 2-second timeout in both debug and release to trigger offline fallback instantly.
+    const timeout = Duration(seconds: 2);
     _dio = Dio(
       BaseOptions(
-        baseUrl: baseUrl ?? defaultUrl,
-        connectTimeout: const Duration(seconds: 8),
-        receiveTimeout: const Duration(seconds: 8),
+        baseUrl: baseUrl ?? ApiConfig.baseUrl,
+        connectTimeout: timeout,
+        receiveTimeout: timeout,
+        sendTimeout: timeout,
         responseType: ResponseType.json,
         headers: {
           'Content-Type': 'application/json',
@@ -122,14 +122,38 @@ class DioClient {
     return _dio.get('/sos', queryParameters: queryParams);
   }
 
-  Future<Response> updateSOSStatus(int id, String status, {String? remarks}) async {
+  Future<Response> updateSOSStatus(
+    int id,
+    String status, {
+    String? remarks,
+    String? assignedTeam,
+    String? resolutionNotes,
+  }) async {
     return _dio.patch('/sos/$id/status', data: {
       'status': status,
       if (remarks != null) 'remarks': remarks,
+      if (assignedTeam != null) 'assigned_team': assignedTeam,
+      if (resolutionNotes != null) 'resolution_notes': resolutionNotes,
     });
   }
 
   // 7. Lost & Found API
+  Future<Response> uploadLostFoundImage({
+    required Uint8List bytes,
+    required String filename,
+    String mimeType = 'image/jpeg',
+  }) async {
+    final base64String = base64Encode(bytes);
+    return _dio.post(
+      '/lost-found/upload-image',
+      data: {
+        'image_base64': base64String,
+        'filename': filename,
+        'content_type': mimeType,
+      },
+    );
+  }
+
   Future<Response> postLostFound(Map<String, dynamic> data) async {
     return _dio.post('/lost-found', data: data);
   }
@@ -139,6 +163,39 @@ class DioClient {
     if (type != null) queryParams['type'] = type;
     if (query != null) queryParams['query'] = query;
     return _dio.get('/lost-found', queryParameters: queryParams);
+  }
+
+  Future<Response> getPublicLostFoundReports({
+    int page = 1,
+    int limit = 20,
+    String? type,
+    String? search,
+  }) async {
+    final queryParams = <String, dynamic>{
+      'page': page,
+      'limit': limit,
+    };
+    if (type != null && type.isNotEmpty && type.toUpperCase() != 'ALL') {
+      queryParams['type'] = type;
+    }
+    if (search != null && search.trim().isNotEmpty) {
+      queryParams['search'] = search.trim();
+    }
+    return _dio.get('/lost-found/public', queryParameters: queryParams);
+  }
+
+  Future<Response> moderateLostFoundReport(
+    int id, {
+    required String status,
+    String? notes,
+  }) async {
+    return _dio.patch(
+      '/lost-found/$id/moderation',
+      data: {
+        'status': status,
+        if (notes != null) 'notes': notes,
+      },
+    );
   }
 
   // 8. AI Query API
@@ -157,5 +214,14 @@ class DioClient {
   // 9. Device Tokens Push API
   Future<Response> postDeviceToken(Map<String, dynamic> data) async {
     return _dio.post('/device-tokens', data: data);
+  }
+
+  // 10. Parking API
+  Future<Response> getParking() async {
+    return _dio.get('/parking');
+  }
+
+  Future<Response> getParkingById(int id) async {
+    return _dio.get('/parking/$id');
   }
 }

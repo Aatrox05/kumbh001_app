@@ -1,6 +1,20 @@
 const bcrypt = require('bcryptjs');
 const db = require('./database');
 
+/**
+ * SEED DATA ENVIRONMENT RULES
+ * ===========================
+ * - Authority user accounts: seeded in all environments (idempotent, required for operation).
+ * - Verified places, events, facilities, sources, announcements: seeded when table is empty.
+ * - Sample/demo community lost-and-found reports: ONLY seeded in development or test environments.
+ *   Production seeds MUST NOT insert fabricated community reports.
+ *   Minors' identifying details (name, age, image) require guardian consent and
+ *   authorized safeguarding review before being published — demo records must never
+ *   simulate this approval in a production context.
+ */
+
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
+
 const seedData = async () => {
   try {
     // 1. Seed Users (Authorities and Admin)
@@ -37,7 +51,7 @@ const seedData = async () => {
           longitude: 73.7925,
           address: 'Panchavati, Nashik, Maharashtra 422003',
           opening_hours: '24 Hours',
-          image_url: 'https://images.unsplash.com/photo-1590077428593-a55bb07c4665',
+          image_url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/0/04/Ramkund_-_Nashik.jpg/800px-Ramkund_-_Nashik.jpg',
           crowd_level: 'HIGH',
           is_verified: 1
         },
@@ -49,7 +63,7 @@ const seedData = async () => {
           longitude: 73.5307,
           address: 'Trimbak, Nashik District, Maharashtra 422212',
           opening_hours: '05:30 AM - 09:00 PM',
-          image_url: 'https://images.unsplash.com/photo-1609949279531-cf48d64bed89',
+          image_url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/3/38/Trimbakeshwar_temple2.JPG/800px-Trimbakeshwar_temple2.JPG',
           crowd_level: 'MODERATE',
           is_verified: 1
         },
@@ -61,7 +75,7 @@ const seedData = async () => {
           longitude: 73.7952,
           address: 'Panchavati, Nashik, Maharashtra 422003',
           opening_hours: '06:00 AM - 09:00 PM',
-          image_url: 'https://images.unsplash.com/photo-1627894483216-2138af692e32',
+          image_url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/6/6e/Kalaram_temple_Nashik.jpg/800px-Kalaram_temple_Nashik.jpg',
           crowd_level: 'LOW',
           is_verified: 1
         },
@@ -73,7 +87,7 @@ const seedData = async () => {
           longitude: 73.8054,
           address: 'Tapovan, Nashik, Maharashtra 422003',
           opening_hours: '24 Hours',
-          image_url: 'https://images.unsplash.com/photo-1544717305-2782549b5136',
+          image_url: 'https://upload.wikimedia.org/wikipedia/commons/thumb/b/b4/Tapovan_Nashik.jpg/800px-Tapovan_Nashik.jpg',
           crowd_level: 'MODERATE',
           is_verified: 1
         },
@@ -88,7 +102,28 @@ const seedData = async () => {
           image_url: '',
           crowd_level: 'LOW',
           is_verified: 1
-        }
+        },
+        // Food & Restaurants — Best Delicacies
+        ...([
+          ['Shree Ambika', 'Misal pav', 'Panchavati, Nashik'],
+          ['Sayantara Sabudana Vada', 'Sabudana vada', 'Bhadrakali Market, Nashik'],
+          ['Budha Halwai Jalebiwale', 'Jalebi', 'Bhadrakali, Nashik'],
+          ['Divtya Budhlya Waada', 'Mutton bhakri', 'Nashik'],
+          ['Samarth Juice Centre', 'Pineapple sharbat', 'Ravivar Karanja, Nashik']
+        ].map(([name, dish, locality]) => ({
+          name,
+          category: 'RESTAURANTS',
+          description: `${dish} · ${locality}`,
+          // Location, hours, crowd level and photos are intentionally unset
+          // until those details can be verified for this establishment.
+          latitude: 0,
+          longitude: 0,
+          address: '',
+          opening_hours: '',
+          image_url: '',
+          crowd_level: 'UNKNOWN',
+          is_verified: 1
+        })))
       ];
 
       for (const p of verifiedPlaces) {
@@ -142,14 +177,20 @@ const seedData = async () => {
           is_verified: 1
         },
         {
-          name: 'Central Sadhugram Emergency Helpdesk',
+          // Source: NTKMA office contact 0253-2461909 (verified reference).
+          // NOTE: 1924 was listed in earlier data as a helpdesk line but cannot
+          // be independently confirmed as an active Kumbh Lost & Found control room
+          // number for 2027. The number and label below reflect only what has been
+          // verified through official channels. Update before go-live with the
+          // NTKMA-confirmed Sadhugram helpline number.
+          name: 'Nashik-Trimbak-Kumbh Mela Authority (NTKMA) Office',
           type: 'HELPDESK',
-          phone: '1924',
-          secondary_phone: '+912532500000',
-          address: 'Sector 4, Sadhugram Camp, Nashik',
+          phone: '0253-2461909',
+          secondary_phone: '',
+          address: 'NTKMA Office, Nashik, Maharashtra',
           latitude: 20.0020,
           longitude: 73.7980,
-          capacity: 200,
+          capacity: 0,
           current_status: 'OPERATIONAL',
           is_verified: 1
         }
@@ -182,8 +223,8 @@ const seedData = async () => {
         `INSERT INTO announcements (title, content, priority, target_group) 
          VALUES (?, ?, ?, ?)`,
         [
-          'Helpline 1924 Active for Lost & Found',
-          'Toll-free helpline 1924 is operational 24x7 for registering lost persons and missing items across all Sadhugram sectors.',
+          'Lost & Found Helpdesk — Contact NTKMA Office',
+          'For lost persons and missing items, contact the nearest Kumbh Mela helpdesk or visit the NTKMA office. Emergency police line: 100. National emergency: 112.',
           'NORMAL',
           'ALL'
         ]
@@ -301,6 +342,80 @@ const seedData = async () => {
         );
       }
       console.log('Seeded registered official sources registry.');
+    }
+
+    // 6. Sample Community Lost & Found Reports — DEVELOPMENT / TEST ONLY
+    // ====================================================================
+    // IMPORTANT: These fabricated records must NEVER be inserted in production.
+    // In a production environment, all lost-and-found reports must be submitted
+    // by real users and approved through the moderation workflow.
+    // Records involving minors require guardian consent and authorized safeguarding
+    // review before the identifying details or photograph are published.
+    if (!IS_PRODUCTION) {
+      const approvedCount = await db.get("SELECT COUNT(*) as count FROM lost_found_reports WHERE UPPER(status) = 'APPROVED'");
+      if (approvedCount.count === 0) {
+        const devSampleReports = [
+          {
+            report_type: 'MISSING_PERSON',
+            person_or_item_name: 'Demo Person A',
+            description: '[DEV FIXTURE] Sample missing person record for development and UI testing only. Not a real report.',
+            age: 30,
+            gender: 'Male',
+            last_seen_location: 'Ramkund area (TEST)',
+            contact_phone: '+910000000001',
+            image_url: '',
+            status: 'APPROVED',
+            created_at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString().replace('T', ' ').substring(0, 19)
+          },
+          {
+            report_type: 'FOUND_ITEM',
+            person_or_item_name: 'Sample Found Item (TEST)',
+            description: '[DEV FIXTURE] Found item sample for development and UI testing only. Not a real report.',
+            age: null,
+            gender: null,
+            last_seen_location: 'Tapovan Ghat Helpdesk (TEST)',
+            contact_phone: '+910000000002',
+            image_url: '',
+            status: 'APPROVED',
+            created_at: new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString().replace('T', ' ').substring(0, 19)
+          },
+          {
+            report_type: 'FOUND_PERSON',
+            person_or_item_name: 'Demo Found Person B (TEST)',
+            description: '[DEV FIXTURE] Found person sample for development testing only. Not a real report.',
+            age: 65,
+            gender: 'Male',
+            last_seen_location: 'Kalaram Temple Help Center (TEST)',
+            contact_phone: '+910000000003',
+            image_url: '',
+            status: 'APPROVED',
+            created_at: new Date(Date.now() - 8 * 60 * 60 * 1000).toISOString().replace('T', ' ').substring(0, 19)
+          },
+          {
+            report_type: 'LOST_ITEM',
+            person_or_item_name: 'Sample Lost Item (TEST)',
+            description: '[DEV FIXTURE] Lost item sample for development and UI testing only. Not a real report.',
+            age: null,
+            gender: null,
+            last_seen_location: 'Godavari Aarti Ghat (TEST)',
+            contact_phone: '+910000000004',
+            image_url: '',
+            status: 'APPROVED',
+            created_at: new Date(Date.now() - 12 * 60 * 60 * 1000).toISOString().replace('T', ' ').substring(0, 19)
+          }
+        ];
+
+        for (const r of devSampleReports) {
+          await db.run(
+            `INSERT INTO lost_found_reports (report_type, person_or_item_name, description, age, gender, last_seen_location, contact_phone, image_url, status, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [r.report_type, r.person_or_item_name, r.description, r.age, r.gender, r.last_seen_location, r.contact_phone, r.image_url, r.status, r.created_at]
+          );
+        }
+        console.log('Seeded dev/test sample lost & found fixtures (non-production only).');
+      }
+    } else {
+      console.log('Production environment: skipping sample lost & found report seeding.');
     }
 
   } catch (err) {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/storage/app_database.dart';
@@ -15,14 +16,13 @@ class AppStartup {
 
     // ── CRITICAL: Initialize platform-specific database factory BEFORE any
     //    call to getDatabasesPath() or openDatabase().
-    //    On Web, sqflite has no default factory – we must set it explicitly.
-    //    On Android/iOS/Desktop the standard sqflite factory is auto-configured.
     db_platform.initDatabaseFactory();
 
-    // Initialize SharedPreferences
+    // Initialize SharedPreferences (fast key-value store)
     globalPrefs = await SharedPreferences.getInstance();
 
-    // Initialize Local SQLite Database (factory is now set for all platforms)
-    await AppDatabase().init();
+    // Defer/background local SQLite Database initialization so Splash Screen
+    // renders instantly without blocking the main UI thread.
+    unawaited(AppDatabase().init());
   }
 }

@@ -2,7 +2,11 @@ import 'package:dio/dio.dart';
 import 'dio_client.dart';
 
 class NetworkService {
-  final DioClient _dioClient = DioClient();
+  final DioClient _dioClient;
+
+  NetworkService([DioClient? dioClient]) : _dioClient = dioClient ?? DioClient();
+
+  DioClient get dioClient => _dioClient;
 
   Future<Response> get(String path, {Map<String, dynamic>? queryParameters}) async {
     try {

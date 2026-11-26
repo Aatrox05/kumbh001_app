@@ -28,6 +28,7 @@ dependencies:
   cached_network_image: ^3.4.1
   flutter_map: ^8.3.2
   latlong2: ^0.10.1
+  flutter_svg: ^2.5.0
 
 flutter:
   generate: true
@@ -38,8 +39,19 @@ flutter:
     - assets/images/event_sample.jpg
     - assets/images/kumbh_logo.png
     - assets/images/KM_logo.png
+    - assets/images/kumbh_sahayak_icon.png
+    - assets/images/icons/home/
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^3.0.0
+  flutter_launcher_icons: ^0.14.4
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/images/kumbh_sahayak_icon.png"
+  min_sdk_android: 21
+  adaptive_icon_background: "#000000"
+  adaptive_icon_foreground: "assets/images/kumbh_sahayak_icon.png"

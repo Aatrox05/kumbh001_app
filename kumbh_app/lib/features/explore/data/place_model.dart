@@ -39,9 +39,9 @@ class Place {
     return Place(
       id: map['id'] as int? ?? 0,
       name: map['name'] as String? ?? 'Unknown Place',
-      imageUrl: (map['image_url'] as String?)?.isNotEmpty == true
-          ? map['image_url'] as String
-          : 'assets/images/place_sample.jpg',
+      // Do not substitute the shared placeholder photo: it is not an image
+      // and can make unrelated places appear to have a real, mismatched image.
+      imageUrl: (map['image_url'] as String?)?.trim() ?? '',
       distanceKm: (map['distance_km'] as num?)?.toDouble() ?? 0.0,
       crowdLevel: map['crowd_level'] as String? ?? 'Low',
       category: map['category'] as String? ?? 'All',

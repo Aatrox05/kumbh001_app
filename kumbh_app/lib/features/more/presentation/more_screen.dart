@@ -1,17 +1,16 @@
-import 'package:flutter/material.dart';
+ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:kumbh_app/l10n/app_localizations.dart';
 import 'package:kumbh_app/features/more/presentation/family_safety_screen.dart';
 import 'package:kumbh_app/features/more/presentation/lost_found_screen.dart';
 import 'package:kumbh_app/features/sos/authority_responder_screen.dart';
-import 'package:kumbh_app/app/providers.dart';
+import 'package:kumbh_app/features/home/presentation/widgets/language_selector.dart';
 
 class MoreScreen extends ConsumerWidget {
   const MoreScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final locale = ref.watch(localeProvider);
     final l10n = AppLocalizations.of(context)!;
 
     return Scaffold(
@@ -21,7 +20,7 @@ class MoreScreen extends ConsumerWidget {
           padding: const EdgeInsets.only(left: 16, right: 16, bottom: 100),
           children: [
             const SizedBox(height: 16),
-            _languageRow(context, ref, locale, l10n),
+            const LanguageSelector(),
             const SizedBox(height: 16),
             _heroHelpCard(l10n),
             const SizedBox(height: 16),
@@ -32,8 +31,8 @@ class MoreScreen extends ConsumerWidget {
             _primaryCard(
               context,
               title: l10n.familySafety,
-              subtitle: 'Stay connected and safe',
-              icon: Icons.family_restroom,
+              subtitle: l10n.stayConnectedSafe,
+              icon: Icons.family_restroom_rounded,
               onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(
@@ -43,24 +42,24 @@ class MoreScreen extends ConsumerWidget {
             _primaryCard(
               context,
               title: l10n.lostAndFound,
-              subtitle: 'Lost/Found something? Find it here.',
-              icon: Icons.search,
+              subtitle: l10n.lostFoundSubtitle,
+              icon: Icons.search_rounded,
               onTap: () => Navigator.push(context,
                   MaterialPageRoute(builder: (_) => const LostFoundScreen())),
             ),
             const SizedBox(height: 12),
             _primaryCard(
               context,
-              title: 'Authority SOS Command Desk',
-              subtitle: 'Police & Medical Incident Dispatch',
-              icon: Icons.shield,
+              title: l10n.authoritySosDesk,
+              subtitle: l10n.policeDispatch,
+              icon: Icons.shield_rounded,
               onTap: () => Navigator.push(
                   context,
                   MaterialPageRoute(
                       builder: (_) => const AuthorityResponderScreen())),
             ),
             const SizedBox(height: 16),
-            Text(l10n.helpAndSafety,
+            Text(l10n.quickLinks,
                 style:
                     const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
             const SizedBox(height: 12),
@@ -75,22 +74,22 @@ class MoreScreen extends ConsumerWidget {
               ),
               child: Column(
                 children: [
-                  _listItem(context, l10n.events, Icons.event,
+                  _listItem(context, l10n.events, Icons.calendar_month_rounded,
                       onTap: () => Navigator.pushNamed(context, '/events')),
                   const Divider(height: 1),
-                  _listItem(context, l10n.doSAndDonTs, Icons.rule,
+                  _listItem(context, l10n.doSAndDonTs, Icons.fact_check_rounded,
                       onTap: () => Navigator.pushNamed(context, '/content',
-                          arguments: 'Do’s & Don’ts')),
+                          arguments: 'Do\'s & Don\'ts')),
                   const Divider(height: 1),
-                  _listItem(context, l10n.keyAnnouncement, Icons.campaign,
+                  _listItem(context, l10n.keyAnnouncement, Icons.campaign_rounded,
                       onTap: () => Navigator.pushNamed(context, '/content',
                           arguments: 'Key Announcement')),
                   const Divider(height: 1),
-                  _listItem(context, l10n.faqs, Icons.help_outline,
+                  _listItem(context, l10n.faqs, Icons.help_outline_rounded,
                       onTap: () => Navigator.pushNamed(context, '/content',
                           arguments: 'FAQs')),
                   const Divider(height: 1),
-                  _listItem(context, l10n.studyOnKumbh, Icons.school,
+                  _listItem(context, l10n.studyOnKumbh, Icons.school_rounded,
                       onTap: () => Navigator.pushNamed(context, '/content',
                           arguments: 'Study on Kumbh')),
                 ],
@@ -104,26 +103,29 @@ class MoreScreen extends ConsumerWidget {
 
   Widget _listItem(BuildContext context, String title, IconData icon,
       {VoidCallback? onTap}) {
-    return ListTile(
-      leading: Container(
-        width: 40,
-        height: 40,
-        decoration: const BoxDecoration(
-          color: Color(0xFFEEEEEE),
-          shape: BoxShape.circle,
+    return Material(
+      color: Colors.transparent,
+      child: ListTile(
+        leading: Container(
+          width: 40,
+          height: 40,
+          decoration: const BoxDecoration(
+            color: Color(0xFFEEEEEE),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, color: Colors.grey[600], size: 20),
         ),
-        child: Icon(icon, color: Colors.grey[600], size: 20),
-      ),
-      title: Text(
-        title,
-        style: const TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.w500,
-          color: Colors.black87,
+        title: Text(
+          title,
+          style: const TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w500,
+            color: Colors.black87,
+          ),
         ),
+        trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFFFF7A00)),
+        onTap: onTap,
       ),
-      trailing: const Icon(Icons.chevron_right, color: Color(0xFFFF7A00)),
-      onTap: onTap,
     );
   }
 
@@ -145,8 +147,8 @@ class MoreScreen extends ConsumerWidget {
                     style: const TextStyle(
                         fontSize: 16, fontWeight: FontWeight.w700)),
                 const SizedBox(height: 4),
-                const Text('We are here to help you,\nwhat help you need?',
-                    style: TextStyle(color: Colors.black54)),
+                Text(l10n.weAreHereToHelp,
+                    style: const TextStyle(color: Colors.black54)),
               ],
             ),
           ),
@@ -166,7 +168,7 @@ class MoreScreen extends ConsumerWidget {
                 ),
                 const Align(
                   alignment: Alignment.center,
-                  child: Icon(Icons.support_agent,
+                  child: Icon(Icons.support_agent_rounded,
                       color: Colors.black87, size: 32),
                 ),
               ],
@@ -220,49 +222,10 @@ class MoreScreen extends ConsumerWidget {
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right, color: Color(0xFFFF7A00)),
+              const Icon(Icons.chevron_right_rounded, color: Color(0xFFFF7A00)),
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _languageRow(BuildContext context, WidgetRef ref, Locale locale, AppLocalizations l10n) {
-    return Row(
-      children: [
-        Text(l10n.chooseYourLanguage,
-            style: const TextStyle(fontWeight: FontWeight.w700)),
-        const SizedBox(width: 12),
-        GestureDetector(
-          onTap: () => ref.read(localeProvider.notifier).setLocale('en'),
-          child:
-              _langChip('English', selected: locale.languageCode == 'en'),
-        ),
-        const SizedBox(width: 8),
-        GestureDetector(
-          onTap: () => ref.read(localeProvider.notifier).setLocale('hi'),
-          child:
-              _langChip('हिंदी', selected: locale.languageCode == 'hi'),
-        ),
-      ],
-    );
-  }
-
-  Widget _langChip(String label, {bool selected = false}) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-      decoration: BoxDecoration(
-        color: selected ? const Color(0xFFFF7A00) : Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFFF7A00)),
-        boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 6)],
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-            color: selected ? Colors.white : const Color(0xFFFF7A00),
-            fontWeight: FontWeight.w600),
       ),
     );
   }

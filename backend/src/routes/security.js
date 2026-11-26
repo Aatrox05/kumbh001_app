@@ -4,33 +4,59 @@ const { SecurityLockService } = require('../services/securityLockService');
 const { authenticateToken, requireRole } = require('../middleware/auth');
 
 // GET /api/v1/security/status (Lock status UI endpoint)
+// SEC-14: Public callers see basic state only. Active incident details require admin auth.
 router.get('/status', async (req, res, next) => {
   try {
     const stateRecord = await SecurityLockService.getSecurityState();
     const activeIncidents = await SecurityLockService.getActiveIncidents();
 
+    // Try optional authentication for admin detail level
+    let isAdmin = false;
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      try {
+        const jwt = require('jsonwebtoken');
+        const decoded = jwt.verify(
+          authHeader.split(' ')[1],
+          process.env.JWT_SECRET,
+          { algorithms: ['HS256'] }
+        );
+        if (decoded.role === 'DISASTER_ADMIN') {
+          isAdmin = true;
+        }
+      } catch (_) {
+        // Invalid token — treat as public
+      }
+    }
+
+    const responseData = {
+      securityState: stateRecord.current_state,
+      lastUpdatedAt: stateRecord.last_updated_at,
+      deploymentsLocked: stateRecord.current_state === 'LOCKDOWN',
+      administrativeChangesLocked: ['LOCKDOWN', 'HIGH_RISK'].includes(stateRecord.current_state),
+      publicSafetyInformationAvailable: true,
+      activeIncidentsCount: activeIncidents.length
+    };
+
+    // SEC-14: Only admins see detailed incident information and lock reason
+    if (isAdmin) {
+      responseData.updatedBy = stateRecord.updated_by;
+      responseData.lockReason = stateRecord.lock_reason;
+      responseData.lastKnownGoodCommit = stateRecord.last_known_good_commit || 'HEAD';
+      responseData.activeIncidents = activeIncidents.map(inc => ({
+        incidentId: inc.incident_id,
+        severity: inc.severity,
+        source: inc.source,
+        eventType: inc.event_type,
+        actor: inc.actor,
+        createdAt: inc.created_at,
+        status: inc.status
+      }));
+    }
+
     res.json({
       success: true,
-      data: {
-        securityState: stateRecord.current_state,
-        lastUpdatedAt: stateRecord.last_updated_at,
-        updatedBy: stateRecord.updated_by,
-        lockReason: stateRecord.lock_reason,
-        lastKnownGoodCommit: stateRecord.last_known_good_commit || 'HEAD',
-        deploymentsLocked: stateRecord.current_state === 'LOCKDOWN',
-        administrativeChangesLocked: ['LOCKDOWN', 'HIGH_RISK'].includes(stateRecord.current_state),
-        publicSafetyInformationAvailable: true,
-        activeIncidentsCount: activeIncidents.length,
-        activeIncidents: activeIncidents.map(inc => ({
-          incidentId: inc.incident_id,
-          severity: inc.severity,
-          source: inc.source,
-          eventType: inc.event_type,
-          actor: inc.actor,
-          createdAt: inc.created_at,
-          status: inc.status
-        }))
-      }
+      data: responseData
     });
   } catch (err) {
     next(err);
@@ -38,7 +64,8 @@ router.get('/status', async (req, res, next) => {
 });
 
 // POST /api/v1/security/unlock (Explicit Administrator Unlock Workflow)
-router.post('/unlock', authenticateToken, requireRole(['DISASTER_ADMIN']), async (req, res, next) => {
+const unlockRateLimiter = require('../middleware/unlockRateLimiter');
+router.post('/unlock', authenticateToken, requireRole(['DISASTER_ADMIN']), unlockRateLimiter(), async (req, res, next) => {
   try {
     const { unlock_reason, incident_id } = req.body;
     

@@ -48,7 +48,7 @@ class PlaceholderContentScreen extends StatelessWidget {
         title: 'Official Pilgrim Safety Guidelines',
         subtitle:
             'Issued by the Nashik District Disaster Management Authority for Simhastha Kumbh Mela.',
-        icon: Icons.verified_user,
+        icon: Icons.checklist,
         iconColor: Colors.green.shade700,
       ),
       const SizedBox(height: 16),

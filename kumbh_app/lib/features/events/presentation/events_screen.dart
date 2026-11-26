@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:kumbh_app/l10n/app_localizations.dart';
 import 'package:kumbh_app/app/providers.dart';
 import 'package:kumbh_app/features/events/data/event_model.dart';
 
@@ -8,6 +9,7 @@ class EventsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
     final eventsAsync = ref.watch(eventsListProvider);
 
     return Scaffold(
@@ -21,9 +23,9 @@ class EventsScreen extends ConsumerWidget {
             foregroundColor: Colors.white,
             flexibleSpace: FlexibleSpaceBar(
               titlePadding: const EdgeInsets.only(left: 16, bottom: 14),
-              title: const Text(
-                'Kumbh Events',
-                style: TextStyle(
+              title: Text(
+                l10n.kumbhEvents,
+                style: const TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.bold,
                   color: Colors.white,
@@ -39,7 +41,7 @@ class EventsScreen extends ConsumerWidget {
                 ),
                 child: const Opacity(
                   opacity: 0.15,
-                  child: Icon(Icons.celebration,
+                  child: Icon(Icons.celebration_rounded,
                       size: 120, color: Colors.white),
                 ),
               ),
@@ -56,18 +58,18 @@ class EventsScreen extends ConsumerWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.cloud_off, size: 48, color: Colors.grey),
+                    const Icon(Icons.cloud_off_rounded, size: 48, color: Colors.grey),
                     const SizedBox(height: 12),
                     Text(
-                      'Could not load events.\n$err',
+                      '${l10n.couldNotLoadEvents}\n$err',
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: Colors.black54),
                     ),
                     const SizedBox(height: 16),
                     ElevatedButton.icon(
                       onPressed: () => ref.invalidate(eventsListProvider),
-                      icon: const Icon(Icons.refresh),
-                      label: const Text('Retry'),
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: Text(l10n.retry),
                       style: ElevatedButton.styleFrom(
                         backgroundColor: const Color(0xFFFF7A00),
                         foregroundColor: Colors.white,
@@ -79,17 +81,17 @@ class EventsScreen extends ConsumerWidget {
             ),
             data: (events) {
               if (events.isEmpty) {
-                return const SliverFillRemaining(
+                return SliverFillRemaining(
                   child: Center(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.event_busy, size: 56, color: Colors.grey),
-                        SizedBox(height: 12),
+                        const Icon(Icons.event_busy_rounded, size: 56, color: Colors.grey),
+                        const SizedBox(height: 12),
                         Text(
-                          'No events available.\nCheck back soon!',
+                          l10n.noEventsAvailable,
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: Colors.black54, fontSize: 15),
+                          style: const TextStyle(color: Colors.black54, fontSize: 15),
                         ),
                       ],
                     ),
@@ -152,7 +154,7 @@ class _EventCard extends StatelessWidget {
                         top: -20,
                         child: Opacity(
                           opacity: 0.1,
-                          child: Icon(Icons.celebration,
+                          child: Icon(Icons.celebration_rounded,
                               size: 120, color: Colors.white),
                         ),
                       ),
@@ -172,7 +174,7 @@ class _EventCard extends StatelessWidget {
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  const Icon(Icons.location_on,
+                                  const Icon(Icons.location_on_rounded,
                                       size: 12, color: Colors.white),
                                   const SizedBox(width: 4),
                                   Text(
@@ -222,7 +224,7 @@ class _EventCard extends StatelessWidget {
                     Row(
                       children: [
                         _TimeChip(
-                          icon: Icons.schedule,
+                          icon: Icons.schedule_rounded,
                           label: event.startTime.isEmpty
                               ? 'TBD'
                               : event.startTime,
@@ -230,7 +232,7 @@ class _EventCard extends StatelessWidget {
                         const SizedBox(width: 8),
                         if (event.endTime.isNotEmpty)
                           _TimeChip(
-                            icon: Icons.timer_off_outlined,
+                            icon: Icons.timer_off_rounded,
                             label: event.endTime,
                           ),
                       ],
@@ -294,6 +296,7 @@ class _EventDetailSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return DraggableScrollableSheet(
       initialChildSize: 0.55,
       minChildSize: 0.35,
@@ -326,28 +329,28 @@ class _EventDetailSheet extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   _DetailRow(
-                      icon: Icons.location_on,
+                      icon: Icons.location_on_rounded,
                       text: event.locationName.isEmpty
                           ? 'Nashik, Maharashtra'
                           : event.locationName),
                   if (event.startTime.isNotEmpty)
                     _DetailRow(
-                        icon: Icons.schedule,
-                        text: 'Starts: ${event.startTime}'),
+                        icon: Icons.schedule_rounded,
+                        text: '${l10n.starts}: ${event.startTime}'),
                   if (event.endTime.isNotEmpty)
                     _DetailRow(
-                        icon: Icons.timer_off_outlined,
-                        text: 'Ends: ${event.endTime}'),
+                        icon: Icons.timer_off_rounded,
+                        text: '${l10n.ends}: ${event.endTime}'),
                   const SizedBox(height: 16),
-                  const Text(
-                    'About this Event',
-                    style: TextStyle(
+                  Text(
+                    l10n.aboutThisEvent,
+                    style: const TextStyle(
                         fontSize: 16, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 8),
                   Text(
                     event.description.isEmpty
-                        ? 'No additional details available for this event.'
+                        ? l10n.noEventDetails
                         : event.description,
                     style: const TextStyle(
                         fontSize: 14, height: 1.6, color: Colors.black54),

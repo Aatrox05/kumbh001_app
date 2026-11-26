@@ -23,6 +23,42 @@ router.get('/', async (req, res, next) => {
   }
 });
 
+// GET /api/v1/announcements/ingestion-status (Diagnostic status of external feeds)
+// SEC-15: Restricted to authenticated admin/police — diagnostic data should not be public
+router.get('/ingestion-status', authenticateToken, requireRole(['DISASTER_ADMIN', 'POLICE']), async (req, res, next) => {
+  try {
+    const KumbhIngestionService = require('../services/kumbhIngestionService');
+    const status = await KumbhIngestionService.getDiagnosticStatus();
+    res.json(status);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/v1/announcements/ingest (Trigger immediate source ingestion - Protected)
+// SEC-08: Removed hardcoded fallback key. INGESTION_ADMIN_KEY must be set in environment.
+router.post('/ingest', (req, res, next) => {
+  const internalSecret = process.env.INGESTION_ADMIN_KEY;
+  const providedKey = req.headers['x-ingestion-key'];
+  if (internalSecret && providedKey && providedKey === internalSecret) {
+    return next();
+  }
+  return authenticateToken(req, res, () => {
+    requireRole(['DISASTER_ADMIN', 'POLICE'])(req, res, next);
+  });
+}, async (req, res, next) => {
+  try {
+    const schedulerService = require('../services/schedulerService');
+    const result = await schedulerService.triggerImmediate('ADMIN_TRIGGER');
+    res.json({
+      success: result.status === 'COMPLETED',
+      ...result
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // GET /api/v1/announcements/:id
 router.get('/:id', async (req, res, next) => {
   try {

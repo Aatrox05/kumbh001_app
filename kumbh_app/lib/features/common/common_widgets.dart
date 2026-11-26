@@ -17,6 +17,24 @@ enum ImageProvenance {
   designedFallback,
 }
 
+class PlaceImageFallback extends StatelessWidget {
+  final bool isFood;
+
+  const PlaceImageFallback({super.key, this.isFood = false});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        color: const Color(0xFFFFF3E0),
+        child: Center(
+          child: Icon(
+            isFood ? Icons.restaurant_menu : Icons.temple_hindu,
+            size: 36,
+            color: const Color(0xFFEA7A1A),
+          ),
+        ),
+      );
+}
+
 class SmartImage extends StatelessWidget {
   final String source;
   final double? width;
@@ -32,7 +50,7 @@ class SmartImage extends StatelessWidget {
     this.width,
     this.height,
     this.fit = BoxFit.cover,
-    this.fallback = const _DesignedFallback(),
+    this.fallback = const PlaceImageFallback(),
     this.provenance = ImageProvenance.designedFallback,
     this.showProvenanceBadge = false,
   });
@@ -124,38 +142,5 @@ class SmartImage extends StatelessWidget {
       case ImageProvenance.designedFallback:
         return 'FALLBACK';
     }
-  }
-}
-
-class _DesignedFallback extends StatelessWidget {
-  const _DesignedFallback();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      color: const Color(0xFFFFF3E0),
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: const [
-            Icon(
-              Icons.temple_hindu,
-              size: 36,
-              color: Color(0xFFEA7A1A),
-            ),
-            SizedBox(height: 4),
-            Text(
-              'Image unavailable',
-              style: TextStyle(
-                color: Color(0xFFEA7A1A),
-                fontSize: 10,
-                fontWeight: FontWeight.w600,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }

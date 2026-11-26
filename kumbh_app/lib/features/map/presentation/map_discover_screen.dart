@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:kumbh_app/l10n/app_localizations.dart';
+import 'package:kumbh_app/app/providers.dart';
 
 class _MapLocation {
   final String name;
@@ -41,7 +42,8 @@ class _MapDiscoverScreenState extends ConsumerState<MapDiscoverScreen>
     'Temples',
     'Parking',
     'Hotels',
-    'Help Centers'
+    'Help Centers',
+    'Transport',
   ];
   int selectedTagIndex = 0;
 
@@ -172,7 +174,11 @@ class _MapDiscoverScreenState extends ConsumerState<MapDiscoverScreen>
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
     _pulseController.repeat(reverse: true);
-    _requestLocationAndShow();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _requestLocationAndShow();
+      }
+    });
   }
 
   @override
@@ -182,10 +188,80 @@ class _MapDiscoverScreenState extends ConsumerState<MapDiscoverScreen>
     super.dispose();
   }
 
+  IconData _iconForCategory(String category) {
+    switch (category.toLowerCase()) {
+      case 'ghats':
+        return Icons.water_drop;
+      case 'temples':
+        return Icons.temple_hindu;
+      case 'parking':
+        return Icons.local_parking;
+      case 'help centers':
+        return Icons.local_hospital;
+      case 'hotels':
+        return Icons.hotel;
+      case 'transport':
+        return Icons.train;
+      default:
+        return Icons.place;
+    }
+  }
+
+  Color _colorForCategory(String category) {
+    switch (category.toLowerCase()) {
+      case 'ghats':
+        return const Color(0xFFD32F2F);
+      case 'temples':
+        return const Color(0xFFE65100);
+      case 'parking':
+        return const Color(0xFF1976D2);
+      case 'help centers':
+        return const Color(0xFFD32F2F);
+      case 'hotels':
+        return const Color(0xFF689F38);
+      case 'transport':
+        return const Color(0xFF388E3C);
+      default:
+        return const Color(0xFFFF7A00);
+    }
+  }
+
+  List<_MapLocation> get _allLocations {
+    final placesAsync = ref.watch(placesListProvider);
+    final List<_MapLocation> dynamicLocations = [];
+
+    placesAsync.whenData((places) {
+      for (final p in places) {
+        if (p.latitude != 0.0 && p.longitude != 0.0) {
+          dynamicLocations.add(_MapLocation(
+            name: p.name,
+            category: p.category,
+            description: p.description.isNotEmpty ? p.description : p.name,
+            point: LatLng(p.latitude, p.longitude),
+            icon: _iconForCategory(p.category),
+            color: _colorForCategory(p.category),
+            crowdLevel: p.crowdLevel,
+          ));
+        }
+      }
+    });
+
+    final existingNames =
+        dynamicLocations.map((l) => l.name.trim().toLowerCase()).toSet();
+    final combined = List<_MapLocation>.from(dynamicLocations);
+    for (final loc in _verifiedLocations) {
+      if (!existingNames.contains(loc.name.trim().toLowerCase())) {
+        combined.add(loc);
+      }
+    }
+    return combined.isNotEmpty ? combined : _verifiedLocations;
+  }
+
   List<_MapLocation> get _filteredLocations {
+    final all = _allLocations;
     final selectedTag = tags[selectedTagIndex];
-    if (selectedTag == 'All') return _verifiedLocations;
-    return _verifiedLocations
+    if (selectedTag == 'All') return all;
+    return all
         .where((loc) => loc.category.toLowerCase() == selectedTag.toLowerCase())
         .toList();
   }
@@ -276,9 +352,10 @@ class _MapDiscoverScreenState extends ConsumerState<MapDiscoverScreen>
   }
 
   void _showSearchResults(String query) {
+    final all = _allLocations;
     final results = query.isEmpty
-        ? _verifiedLocations
-        : _verifiedLocations.where((p) {
+        ? all
+        : all.where((p) {
             return p.name.toLowerCase().contains(query.toLowerCase()) ||
                 p.category.toLowerCase().contains(query.toLowerCase());
           }).toList();

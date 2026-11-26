@@ -58,6 +58,33 @@ class IntegrityCheckerService {
    * ABSOLUTE RULE: NEVER WIPES OR OVERWRITES SOURCE CODE. PRESERVES ALL EVIDENCE.
    */
   static async verifySourceIntegrity() {
+    // Load manifest and verify cryptographic signature before trust
+    if (fs.existsSync(MANIFEST_PATH)) {
+      const manifestContent = fs.readFileSync(MANIFEST_PATH, 'utf-8');
+      const signatureValid = this.verifySignature(manifestContent);
+      if (!signatureValid) {
+        Logger.error('Integrity manifest signature verification FAILED. Blocking integrity check.');
+        // Escalate to lockdown
+        const incident = await SecurityLockService.logSecurityIncident({
+          severity: 'CRITICAL',
+          source: 'INTEGRITY_CHECKER',
+          eventType: 'MANIFEST_SIGNATURE_INVALID',
+          actor: 'INTEGRITY_MONITOR',
+          resource: 'integrity_manifest.json',
+          actionTaken: 'SYSTEM_LOCKED_DOWN_SOURCE_PRESERVED',
+          metadata: { reason: 'Invalid manifest signature' }
+        });
+        return {
+          status: 'TAMPER_DETECTED',
+          incidentId: incident.incidentId,
+          securityState: incident.newState,
+          tamperedFiles: [],
+          missingFiles: []
+        };
+      }
+    }
+    // Existing logic follows
+
     if (!fs.existsSync(MANIFEST_PATH)) {
       this.generateBaselineManifest();
       return { status: 'BASELINE_GENERATED', tamperedFiles: [] };
@@ -103,6 +130,35 @@ class IntegrityCheckerService {
     }
 
     return { status: 'INTACT', tamperedFiles: [] };
+  }
+
+  // Verify signature before trusting manifest
+  static verifySignature(manifestContent) {
+    try {
+      const sigPath = path.join(__dirname, '../config/integrity_manifest.sig');
+      const pubKeyPath = path.join(__dirname, '../config/integrity_pub.pem');
+      if (!fs.existsSync(sigPath) || !fs.existsSync(pubKeyPath)) {
+        if (process.env.NODE_ENV === 'production') {
+          Logger.error('Production integrity signature or public key missing.');
+          return false;
+        }
+        Logger.warn('Integrity signature or public key missing in non-production environment. Skipping cryptographic signature check.');
+        return true;
+      }
+      const signature = fs.readFileSync(sigPath);
+      const publicKey = fs.readFileSync(pubKeyPath, 'utf-8');
+      const verifier = crypto.createVerify('RSA-SHA256');
+      verifier.update(manifestContent);
+      verifier.end();
+      const isValid = verifier.verify(publicKey, signature);
+      if (!isValid) {
+        Logger.error('Integrity manifest signature verification FAILED.');
+      }
+      return isValid;
+    } catch (e) {
+      Logger.error('Error during integrity signature verification', e);
+      return false;
+    }
   }
 }
 

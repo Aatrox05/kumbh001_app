@@ -25,7 +25,7 @@ class HybridEventRepository implements EventRepository {
 
         // 2. Cache in SQLite background
         _cacheEvents(events);
-        return _filterByDate(events, date);
+        return filterByDate(events, date);
       }
     } catch (e) {
       debugPrint('[EventRepository] API offline or error, falling back to local SQLite cache: $e');
@@ -35,14 +35,21 @@ class HybridEventRepository implements EventRepository {
     return _getEventsFromLocalDb(category: category, date: date);
   }
 
-  List<EventModel> _filterByDate(List<EventModel> events, DateTime? date) {
+  List<EventModel> filterByDate(List<EventModel> events, DateTime? date) {
     if (date == null) return events;
-    final dateStr =
-        '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
     return events.where((e) {
-      final start = e.startTime;
+      final start = e.startTime.trim();
       if (start.isEmpty) return true;
-      return start.startsWith(dateStr) || start.contains(dateStr);
+      try {
+        final eventDate = DateTime.parse(start);
+        return eventDate.year == date.year &&
+            eventDate.month == date.month &&
+            eventDate.day == date.day;
+      } catch (_) {
+        final dateStr =
+            '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+        return start.startsWith(dateStr);
+      }
     }).toList();
   }
 
@@ -58,7 +65,7 @@ class HybridEventRepository implements EventRepository {
 
     final List<Map<String, dynamic>> maps = await db.rawQuery(sql, arguments);
     final all = maps.map((m) => EventModel.fromMap(m)).toList();
-    return _filterByDate(all, date);
+    return filterByDate(all, date);
   }
 
   Future<void> _cacheEvents(List<EventModel> events) async {

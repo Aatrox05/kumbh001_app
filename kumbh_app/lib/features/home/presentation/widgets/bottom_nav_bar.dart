@@ -11,75 +11,75 @@ class AppBottomNavBar extends StatelessWidget {
     required this.onItemSelected,
   });
 
-  static const Color _activeColor = Color(0xFFFF7A00);
-  static const Color _inactiveColor = Color(0xFF9E9E9E);
-  static const Color _backgroundColor = Colors.white;
+  static const Color activeColor = Color(0xFFEA580C);
+  static const Color inactiveColor = Color(0xFF6B655F);
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return SafeArea(
-      minimum: const EdgeInsets.only(bottom: 24),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24),
-        child: Container(
-          height: 70,
-          decoration: BoxDecoration(
-            color: _backgroundColor,
-            borderRadius: BorderRadius.circular(35),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.1),
-                blurRadius: 30,
-                offset: const Offset(0, 10),
-                spreadRadius: 0,
-              ),
-            ],
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: const Border(
+          top: BorderSide(color: Color(0xFFECE7DE), width: 1.0),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.04),
+            blurRadius: 10,
+            offset: const Offset(0, -2),
           ),
+        ],
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 64,
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              _NavItem(
+              // 0 - Home
+              _NavBarItem(
                 icon: Icons.home_outlined,
                 activeIcon: Icons.home,
                 label: l10n?.home ?? 'Home',
-                index: 0,
-                currentIndex: currentIndex,
-                onTap: onItemSelected,
+                isSelected: currentIndex == 0,
+                onTap: () => onItemSelected(0),
               ),
-              _NavItem(
-                icon: Icons.explore_outlined,
-                activeIcon: Icons.explore,
+
+              // 1 - Explore
+              _NavBarItem(
+                icon: Icons.search_rounded,
+                activeIcon: Icons.search_rounded,
                 label: l10n?.explore ?? 'Explore',
-                index: 1,
-                currentIndex: currentIndex,
-                onTap: onItemSelected,
+                isSelected: currentIndex == 1,
+                onTap: () => onItemSelected(1),
               ),
 
-              // CENTER SOS
-              Center(
-                child: _SOSButton(
-                  onPressed: () => onItemSelected(2),
-                  isSelected: currentIndex == 2,
-                  label: l10n?.sos ?? 'SOS',
-                ),
+              // 2 - SOS (Center Prominent Circular Button)
+              _CenterSosButton(
+                isSelected: currentIndex == 2,
+                label: l10n?.sos ?? 'SOS',
+                onTap: () => onItemSelected(2),
               ),
 
-              _NavItem(
+              // 3 - Map
+              _NavBarItem(
                 icon: Icons.map_outlined,
                 activeIcon: Icons.map,
                 label: l10n?.map ?? 'Map',
-                index: 3,
-                currentIndex: currentIndex,
-                onTap: onItemSelected,
+                isSelected: currentIndex == 3,
+                onTap: () => onItemSelected(3),
               ),
-              _NavItem(
-                icon: Icons.more_horiz_outlined,
-                activeIcon: Icons.more_horiz,
+
+              // 4 - More
+              _NavBarItem(
+                icon: Icons.more_horiz_rounded,
+                activeIcon: Icons.more_horiz_rounded,
                 label: l10n?.more ?? 'More',
-                index: 4,
-                currentIndex: currentIndex,
-                onTap: onItemSelected,
+                isSelected: currentIndex == 4,
+                onTap: () => onItemSelected(4),
               ),
             ],
           ),
@@ -89,61 +89,46 @@ class AppBottomNavBar extends StatelessWidget {
   }
 }
 
-/* ---------------- PRIVATE NAV ITEM ---------------- */
-
-class _NavItem extends StatelessWidget {
+class _NavBarItem extends StatelessWidget {
   final IconData icon;
   final IconData activeIcon;
   final String label;
-  final int index;
-  final int currentIndex;
-  final ValueChanged<int> onTap;
+  final bool isSelected;
+  final VoidCallback onTap;
 
-  const _NavItem({
+  const _NavBarItem({
     required this.icon,
     required this.activeIcon,
     required this.label,
-    required this.index,
-    required this.currentIndex,
+    required this.isSelected,
     required this.onTap,
   });
 
-  bool get _isActive => currentIndex == index;
-
   @override
   Widget build(BuildContext context) {
+    final color = isSelected ? AppBottomNavBar.activeColor : AppBottomNavBar.inactiveColor;
+
     return Expanded(
       child: InkWell(
-        onTap: () => onTap(index),
-        borderRadius: BorderRadius.circular(35),
+        onTap: onTap,
+        splashColor: AppBottomNavBar.activeColor.withValues(alpha: 0.1),
+        highlightColor: Colors.transparent,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            AnimatedSwitcher(
-              duration: const Duration(milliseconds: 200),
-              transitionBuilder: (child, animation) {
-                return ScaleTransition(scale: animation, child: child);
-              },
-              child: Icon(
-                _isActive ? activeIcon : icon,
-                key: ValueKey<bool>(_isActive),
-                size: 24,
-                color: _isActive
-                    ? AppBottomNavBar._activeColor
-                    : AppBottomNavBar._inactiveColor,
-              ),
+            Icon(
+              isSelected ? activeIcon : icon,
+              size: 26,
+              color: color,
             ),
-            const SizedBox(height: 4),
-            AnimatedDefaultTextStyle(
-              duration: const Duration(milliseconds: 200),
+            const SizedBox(height: 3),
+            Text(
+              label,
               style: TextStyle(
-                fontSize: 10,
-                fontWeight: _isActive ? FontWeight.w600 : FontWeight.w500,
-                color: _isActive
-                    ? AppBottomNavBar._activeColor
-                    : AppBottomNavBar._inactiveColor,
+                fontSize: 12,
+                fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                color: color,
               ),
-              child: Text(label),
             ),
           ],
         ),
@@ -152,54 +137,60 @@ class _NavItem extends StatelessWidget {
   }
 }
 
-/* ---------------- SOS BUTTON ---------------- */
-
-class _SOSButton extends StatelessWidget {
-  final VoidCallback onPressed;
+class _CenterSosButton extends StatelessWidget {
   final bool isSelected;
   final String label;
+  final VoidCallback onTap;
 
-  const _SOSButton({
-    required this.onPressed,
+  const _CenterSosButton({
     required this.isSelected,
     required this.label,
+    required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      width: 60,
-      height: 60,
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(begin: 1.0, end: isSelected ? 1.1 : 1.0),
-        duration: const Duration(milliseconds: 200),
-        builder: (context, scale, child) {
-          return Transform.scale(
-            scale: scale,
-            child: child,
-          );
-        },
+      width: 62,
+      child: Center(
         child: Material(
-          color: const Color(0xFFFF1744), // Vibrant Red
-          shape: const CircleBorder(),
-          elevation: 8,
-          shadowColor: const Color(0xFFFF1744).withValues(alpha: 0.4),
+          color: Colors.transparent,
           child: InkWell(
+            onTap: onTap,
             customBorder: const CircleBorder(),
-            onTap: onPressed,
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(
+            child: Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: const LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color(0xFFF95A1E),
+                    Color(0xFFE64A19),
+                  ],
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFFE64A19).withValues(alpha: 0.35),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+                border: Border.all(color: Colors.white, width: 2),
+              ),
+              child: Center(
+                child: Text(
                   label,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 16,
+                    fontSize: 15,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 0.5,
                   ),
                 ),
-              ],
+              ),
             ),
           ),
         ),

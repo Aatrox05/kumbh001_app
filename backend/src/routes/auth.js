@@ -16,7 +16,30 @@ router.post('/register', async (req, res, next) => {
       });
     }
 
-    const existing = await db.get("SELECT id FROM users WHERE username = ?", [username]);
+    if (typeof username !== 'string' || typeof password !== 'string' || typeof name !== 'string') {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'BAD_REQUEST', message: 'Username, password, and name must be strings' }
+      });
+    }
+
+    // Input validation & length limits (ReDoS / bcrypt DoS & homograph protection)
+    const normalizedUsername = username.normalize('NFKC').trim();
+    if (normalizedUsername.length < 3 || normalizedUsername.length > 50) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_USERNAME', message: 'Username must be between 3 and 50 characters' }
+      });
+    }
+
+    if (password.length < 6 || password.length > 128) {
+      return res.status(400).json({
+        success: false,
+        error: { code: 'INVALID_PASSWORD', message: 'Password must be between 6 and 128 characters' }
+      });
+    }
+
+    const existing = await db.get("SELECT id FROM users WHERE username = ?", [normalizedUsername]);
     if (existing) {
       return res.status(409).json({
         success: false,
@@ -24,16 +47,32 @@ router.post('/register', async (req, res, next) => {
       });
     }
 
-    const assignedRole = (role && ['DISASTER_ADMIN', 'POLICE', 'MEDICAL', 'FIRE', 'VOLUNTEER'].includes(role)) ? role : 'PUBLIC';
+    // Authority role assignment requires authenticated DISASTER_ADMIN authorization
+    let assignedRole = 'PUBLIC';
+    if (role && ['DISASTER_ADMIN', 'POLICE', 'MEDICAL', 'FIRE', 'VOLUNTEER'].includes(role)) {
+      const authHeader = req.headers['authorization'];
+      const token = authHeader && authHeader.split(' ')[1];
+      if (token) {
+        try {
+          const decoded = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+          if (decoded && decoded.role === 'DISASTER_ADMIN') {
+            assignedRole = role;
+          }
+        } catch (_) {
+          assignedRole = 'PUBLIC';
+        }
+      }
+    }
+
     const passwordHash = await bcrypt.hash(password, 10);
 
     const result = await db.run(
       "INSERT INTO users (username, password_hash, role, name, phone) VALUES (?, ?, ?, ?, ?)",
-      [username, passwordHash, assignedRole, name, phone || null]
+      [normalizedUsername, passwordHash, assignedRole, name.trim(), phone || null]
     );
 
-    const user = { id: result.id, username, role: assignedRole, name };
-    const token = jwt.sign(user, JWT_SECRET, { expiresIn: '7d' });
+    const user = { id: result.id, username: normalizedUsername, role: assignedRole, name: name.trim() };
+    const token = jwt.sign(user, JWT_SECRET, { expiresIn: '7d', algorithm: 'HS256' });
 
     res.status(201).json({
       success: true,
@@ -58,7 +97,15 @@ router.post('/login', async (req, res, next) => {
       });
     }
 
-    const user = await db.get("SELECT * FROM users WHERE username = ?", [username]);
+    if (typeof username !== 'string' || typeof password !== 'string' || password.length > 128) {
+      return res.status(401).json({
+        success: false,
+        error: { code: 'UNAUTHORIZED', message: 'Invalid username or password' }
+      });
+    }
+
+    const normalizedUsername = username.normalize('NFKC').trim();
+    const user = await db.get("SELECT * FROM users WHERE username = ?", [normalizedUsername]);
     if (!user) {
       return res.status(401).json({
         success: false,
@@ -75,7 +122,7 @@ router.post('/login', async (req, res, next) => {
     }
 
     const userData = { id: user.id, username: user.username, role: user.role, name: user.name, phone: user.phone };
-    const token = jwt.sign(userData, JWT_SECRET, { expiresIn: '7d' });
+    const token = jwt.sign(userData, JWT_SECRET, { expiresIn: '7d', algorithm: 'HS256' });
 
     res.json({
       success: true,

@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:kumbh_app/l10n/app_localizations.dart';
@@ -22,23 +24,32 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
   final List<_ChatMessage> _messages = [];
   DateTime? _lastSosAt;
 
+  // Progressive SOS tactile hold state
+  Timer? _sosHoldTimer;
+  int _sosHoldElapsedMs = 0;
+  bool _isHoldingSos = false;
+  bool _isSosTriggered = false;
+  double _sosHoldProgress = 0.0;
+  int _sosSecondsRemaining = 5;
+
   List<_EmergencyOption> _getOptions(AppLocalizations l10n) => [
-        _EmergencyOption(l10n.emergencyHelpNeeded, '112', Icons.phone_in_talk,
-            isPrimary: true, isNationalStandard: true, verifiedNumber: '112'),
-        _EmergencyOption(l10n.policeHelpline, '100', Icons.local_police,
-            isNationalStandard: true, verifiedNumber: '100'),
-        _EmergencyOption(l10n.ambulanceService, '102', Icons.medical_services,
-            isNationalStandard: true, verifiedNumber: '102'),
-        const _EmergencyOption('Women Helpline', '1091', Icons.woman,
+        _EmergencyOption(l10n.firefighters, '101', Icons.local_fire_department_rounded,
+            isPrimary: true, isNationalStandard: true, verifiedNumber: '101'),
+        _EmergencyOption(l10n.policeHelpline, '112', Icons.local_police_rounded,
+            isNationalStandard: true, verifiedNumber: '112'),
+        _EmergencyOption(l10n.ambulanceService, '108', Icons.medical_services_rounded,
+            isNationalStandard: true, verifiedNumber: '108'),
+        _EmergencyOption(l10n.womenHelpline, '1091', Icons.female_rounded,
             isNationalStandard: true, verifiedNumber: '1091'),
         _EmergencyOption(l10n.lostAndFound, '', Icons.search,
             isNationalStandard: false, verifiedNumber: null),
-        const _EmergencyOption('Medical Camp', '', Icons.health_and_safety,
-            isNationalStandard: false, verifiedNumber: null),
+        _EmergencyOption(l10n.nationalEmergency, 'ERSS', Icons.emergency_rounded,
+            isNationalStandard: true, verifiedNumber: '112'),
       ];
 
   @override
   void dispose() {
+    _sosHoldTimer?.cancel();
     _pulseController.dispose();
     super.dispose();
   }
@@ -52,37 +63,111 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
     _pulseController.reset();
   }
 
+  void _onSosPointerDown(AppLocalizations l10n) {
+    if (_isHoldingSos) return;
+    _isHoldingSos = true;
+    _isSosTriggered = false;
+    _sosHoldElapsedMs = 0;
+    _sosHoldProgress = 0.0;
+    _sosSecondsRemaining = 5;
+
+    // 1. Immediate tactile confirmation on touch down
+    HapticFeedback.heavyImpact();
+
+    _startSosPulse();
+
+    _sosHoldTimer?.cancel();
+    _sosHoldTimer = Timer.periodic(const Duration(milliseconds: 100), (timer) {
+      if (!mounted) {
+        timer.cancel();
+        return;
+      }
+
+      _sosHoldElapsedMs += 100;
+      final newSeconds = (5 - (_sosHoldElapsedMs / 1000.0)).ceil().clamp(1, 5);
+      final newProgress = (_sosHoldElapsedMs / 5000.0).clamp(0.0, 1.0);
+
+      // Subtle progressive tactile pulse at each whole second boundary (1s, 2s, 3s, 4s)
+      if (_sosHoldElapsedMs % 1000 == 0 && _sosHoldElapsedMs < 5000) {
+        HapticFeedback.mediumImpact();
+      }
+
+      setState(() {
+        _sosHoldProgress = newProgress;
+        _sosSecondsRemaining = newSeconds;
+      });
+
+      // 5-Second threshold reached!
+      if (_sosHoldElapsedMs >= 5000) {
+        timer.cancel();
+        _isSosTriggered = true;
+        _isHoldingSos = false;
+        _stopSosPulse();
+
+        // Strong distinct emergency activation tactile feedback
+        HapticFeedback.heavyImpact();
+        Future.delayed(const Duration(milliseconds: 120), () {
+          HapticFeedback.vibrate();
+        });
+
+        setState(() {
+          _sosHoldProgress = 0.0;
+          _sosSecondsRemaining = 5;
+        });
+
+        _onSosTap(l10n);
+      }
+    });
+  }
+
+  void _onSosPointerUpOrCancel() {
+    if (!_isHoldingSos || _isSosTriggered) return;
+
+    _sosHoldTimer?.cancel();
+    _stopSosPulse();
+
+    // Cancellation tactile feedback
+    HapticFeedback.lightImpact();
+
+    setState(() {
+      _isHoldingSos = false;
+      _sosHoldProgress = 0.0;
+      _sosSecondsRemaining = 5;
+      _sosHoldElapsedMs = 0;
+    });
+  }
+
   Future<void> _dialVerified(String? verifiedNumber, String optionName) async {
+    final l10n = AppLocalizations.of(context)!;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: Text('Call $optionName?'),
-        content: const Text('This will open your phone dialer.'),
+        title: Text(l10n.callOption(optionName)),
+        content: Text(l10n.openDialer),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
+            child: Text(l10n.cancel),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Call'),
+            child: Text(l10n.call),
           ),
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
 
     if (verifiedNumber == null || verifiedNumber.isEmpty) {
       showDialog(
         context: context,
         builder: (_) => AlertDialog(
-          title: const Text('Contact Unavailable'),
-          content: const Text(
-              'Verified emergency contact is currently unavailable.\nPlease use your device\'s emergency calling options.'),
+          title: Text(l10n.contactUnavailable),
+          content: Text(l10n.contactUnavailableMsg),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('OK'),
+              child: Text(l10n.ok),
             ),
           ],
         ),
@@ -97,10 +182,9 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
     if (_lastSosAt != null &&
         DateTime.now().difference(_lastSosAt!).inSeconds < 30) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
-              'SOS already submitted recently. Please wait for authorities to respond.'),
-          duration: Duration(seconds: 3),
+        SnackBar(
+          content: Text(l10n.sosAlreadySubmitted),
+          duration: const Duration(seconds: 3),
         ),
       );
       return;
@@ -171,13 +255,13 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
       showDialog(
         context: context,
         builder: (_) => AlertDialog(
-          title: const Text('SOS Request Sent'),
+          title: Text(sentViaApi ? l10n.sosTransmitted : l10n.sosNetworkOffline),
           content: Text(sentViaApi
-              ? 'SOS request sent to server. Awaiting authority acknowledgment.'
-              : 'Network unavailable. Attempting to open SMS with your emergency contacts.'),
+              ? l10n.sosTransmittedMsg
+              : l10n.sosOfflineMsg),
           actions: [
             TextButton(
-                onPressed: () => Navigator.pop(context), child: const Text('OK')),
+                onPressed: () => Navigator.pop(context), child: Text(l10n.ok)),
           ],
         ),
       );
@@ -194,6 +278,15 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
       await launchUrl(uri);
     } else {
       debugPrint('[SOS-SMS] Could not open SMS app for $phoneNumber');
+      if (mounted) {
+        final l10n = AppLocalizations.of(context)!;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(l10n.couldNotOpenSms),
+            backgroundColor: Colors.red.shade700,
+          ),
+        );
+      }
     }
   }
 
@@ -203,6 +296,15 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
       await launchUrl(uri);
     } else {
       debugPrint('[DIAL] Could not open phone app for $number');
+      if (mounted) {
+        final l10n = AppLocalizations.of(context)!;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(l10n.couldNotOpenDialer),
+            backgroundColor: Colors.red.shade700,
+          ),
+        );
+      }
     }
   }
 
@@ -246,14 +348,26 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
   String _getFallbackReply(String prompt) {
     final lowerPrompt = prompt.toLowerCase();
     final buffer = StringBuffer(
-        'For immediate safety, please move to the nearest public area with other pilgrims and dial 100 for police assistance.');
+        'For immediate safety, please move to the nearest public area with other pilgrims and dial 112 for police assistance.');
+
+    if (lowerPrompt.contains('fire') || lowerPrompt.contains('burn')) {
+      buffer.write('\n\nFire emergency: Dial 101 immediately for the Fire Brigade.');
+    }
 
     if (lowerPrompt.contains('medical') ||
         lowerPrompt.contains('doctor') ||
         lowerPrompt.contains('hospital') ||
         lowerPrompt.contains('sick') ||
-        lowerPrompt.contains('health')) {
-      buffer.write('\n\nIf this is a medical emergency, please dial 102 immediately.');
+        lowerPrompt.contains('health') ||
+        lowerPrompt.contains('ambulance')) {
+      buffer.write('\n\nIf this is a medical emergency, please dial 108 immediately for an ambulance.');
+    }
+
+    if (lowerPrompt.contains('women') ||
+        lowerPrompt.contains('woman') ||
+        lowerPrompt.contains('harass') ||
+        lowerPrompt.contains('assault')) {
+      buffer.write('\n\nWomen in distress: Dial 1091 (Women Helpline) immediately.');
     }
 
     if (lowerPrompt.contains('lost') ||
@@ -261,7 +375,7 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
         lowerPrompt.contains('find') ||
         lowerPrompt.contains('separated')) {
       buffer.write(
-          '\n\nPlease visit the nearest Lost & Found help desk or call the national police helpline 100.');
+          '\n\nPlease visit the nearest Lost & Found help desk or call the national police helpline 112.');
     }
 
     return buffer.toString();
@@ -284,9 +398,9 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
                 l10n.emergencyHelpNeeded,
                 textAlign: TextAlign.center,
                 style: const TextStyle(
-                  fontSize: 24,
+                  fontSize: 22,
                   fontWeight: FontWeight.bold,
-                  color: Colors.black87,
+                  color: Color(0xFFB71C1C),
                 ),
               ),
               const SizedBox(height: 8),
@@ -342,53 +456,76 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
                         ],
                       ),
                       child: Center(
-                        child: GestureDetector(
-                          onLongPressStart: (_) => _startSosPulse(),
-                          onLongPressEnd: (_) {
-                            _stopSosPulse();
-                            _onSosTap(l10n);
-                          },
-                          child: AnimatedScale(
-                            scale: _pulseController.isAnimating ? 1.06 : 1.0,
-                            duration: const Duration(milliseconds: 200),
-                            child: Container(
-                              width: 160,
-                              height: 160,
-                              decoration: const BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient: LinearGradient(
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                  colors: [
-                                    Color(0xFFFF1744),
-                                    Color(0xFFD50000)
-                                  ],
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black26,
-                                    blurRadius: 10,
-                                    offset: Offset(0, 5),
-                                  ),
-                                ],
-                              ),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
+                        child: Listener(
+                          onPointerDown: (_) => _onSosPointerDown(l10n),
+                          onPointerUp: (_) => _onSosPointerUpOrCancel(),
+                          onPointerCancel: (_) => _onSosPointerUpOrCancel(),
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            child: AnimatedScale(
+                              scale: _pulseController.isAnimating ? 1.06 : 1.0,
+                              duration: const Duration(milliseconds: 200),
+                              child: Stack(
+                                alignment: Alignment.center,
                                 children: [
-                                  Text(
-                                    l10n.sos,
-                                    style: const TextStyle(
-                                      fontSize: 32,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.white,
+                                  // Circular progress track during 5-second hold
+                                  if (_isHoldingSos)
+                                    SizedBox(
+                                      width: 176,
+                                      height: 176,
+                                      child: CircularProgressIndicator(
+                                        value: _sosHoldProgress,
+                                        strokeWidth: 4,
+                                        backgroundColor: Colors.red.withValues(alpha: 0.15),
+                                        valueColor: const AlwaysStoppedAnimation<Color>(
+                                            Color(0xFFFF1744)),
+                                      ),
                                     ),
-                                  ),
-                                  const SizedBox(height: 8),
-                                  const Text(
-                                    'Press 5 for second',
-                                    style: TextStyle(
-                                      fontSize: 10,
-                                      color: Colors.white,
+                                  Container(
+                                    width: 160,
+                                    height: 160,
+                                    decoration: const BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      gradient: LinearGradient(
+                                        begin: Alignment.topLeft,
+                                        end: Alignment.bottomRight,
+                                        colors: [
+                                          Color(0xFFFF1744),
+                                          Color(0xFFD50000)
+                                        ],
+                                      ),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: Colors.black26,
+                                          blurRadius: 10,
+                                          offset: Offset(0, 5),
+                                        ),
+                                      ],
+                                    ),
+                                    child: Column(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        Text(
+                                          l10n.sos,
+                                          style: const TextStyle(
+                                            fontSize: 32,
+                                            fontWeight: FontWeight.bold,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          _isHoldingSos
+                                              ? l10n.holdSeconds(_sosSecondsRemaining)
+                                              : l10n.pressAndHold,
+                                          textAlign: TextAlign.center,
+                                          style: const TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w600,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ],
@@ -524,20 +661,20 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
                             color: const Color(0xFFFFA000),
                             borderRadius: BorderRadius.circular(8),
                           ),
-                          child: const Column(
+                          child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'I am lost',
-                                style: TextStyle(
+                                l10n.iAmLost,
+                                style: const TextStyle(
                                   color: Colors.white,
                                   fontWeight: FontWeight.bold,
                                   fontSize: 14,
                                 ),
                               ),
                               Text(
-                                'Get help finding the nearest police booth.',
-                                style: TextStyle(
+                                l10n.iAmLostHelp,
+                                style: const TextStyle(
                                   color: Colors.white70,
                                   fontSize: 12,
                                 ),
@@ -557,20 +694,20 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen>
                             color: const Color(0xFFFFA000),
                             borderRadius: BorderRadius.circular(8),
                           ),
-                          child: const Column(
+                          child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'I need a doctor',
-                                style: TextStyle(
+                                l10n.iNeedDoctor,
+                                style: const TextStyle(
                                   color: Colors.white,
                                   fontWeight: FontWeight.bold,
                                   fontSize: 14,
                                 ),
                               ),
                               Text(
-                                'Find nearest medical camps & hospitals.',
-                                style: TextStyle(
+                                l10n.iNeedDoctorHelp,
+                                style: const TextStyle(
                                   color: Colors.white70,
                                   fontSize: 12,
                                 ),

@@ -1,19 +1,24 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../app/providers.dart';
 import '../../../core/network/connectivity_service.dart';
 import '../services/voice_assistant_service.dart';
 
+/// Explicit 12-state state machine as required for production voice assistant
 enum AssistantState {
-  idle,
-  listening,
-  processing,
-  responding,
-  errorPermission,
-  errorSpeechUnavailable,
-  errorNetwork,
-  errorAI,
-  errorEmptyQuery,
+  idle,                 // 1. Idle
+  initializingMic,      // 2. Initializing microphone
+  listening,            // 3. Listening
+  recognizingSpeech,    // 4. Recognizing speech
+  processingQuestion,   // 5. Processing question
+  fetchingOnlineAnswer, // 6. Fetching online answer
+  usingLocalKnowledge,  // 7. Using local knowledge
+  speakingResponse,     // 8. Speaking response
+  completed,            // 9. Completed
+  permissionDenied,     // 10. Permission denied
+  recognitionFailure,   // 11. Recognition failure
+  aiServiceUnavailable,// 12. AI service unavailable
 }
 
 class VoiceAssistantModal extends ConsumerStatefulWidget {
@@ -34,25 +39,42 @@ class _VoiceAssistantModalState extends ConsumerState<VoiceAssistantModal>
   String _currentText = '';
   String _responseText = '';
   String _detectedLanguage = 'English';
+  String _selectedLanguageMode = 'Auto'; // Auto, Marathi, Hindi, English
   String _errorMessage = '';
+  String _answerProvenance = ''; // 'online_ai' or 'local_knowledge'
   bool _isOnline = true;
+  bool _isTtsActive = false;
+  Timer? _idleResetTimer;
+  int _queryGeneration = 0;
 
   @override
   void initState() {
     super.initState();
     _pulseController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1200),
+      duration: const Duration(milliseconds: 1100),
     );
     _pulseAnimation = Tween<double>(begin: 1.0, end: 1.25).animate(
       CurvedAnimation(parent: _pulseController, curve: Curves.easeInOut),
     );
-    _initialize();
+    _initializeAssistant();
   }
 
-  Future<void> _initialize() async {
+  Future<void> _initializeAssistant() async {
     _voiceService = VoiceAssistantService(ref.read(dioClientProvider));
-    final initialized = await _voiceService.initialize();
+
+    // Determine initial language based on the user's active app locale
+    final appLocale = ref.read(localeProvider);
+    if (appLocale.languageCode == 'mr') {
+      _selectedLanguageMode = 'Marathi';
+      _detectedLanguage = 'Marathi';
+    } else if (appLocale.languageCode == 'hi') {
+      _selectedLanguageMode = 'Hindi';
+      _detectedLanguage = 'Hindi';
+    } else {
+      _selectedLanguageMode = 'Auto';
+      _detectedLanguage = 'English';
+    }
 
     try {
       final connectivity = ConnectivityService();
@@ -61,38 +83,126 @@ class _VoiceAssistantModalState extends ConsumerState<VoiceAssistantModal>
       _isOnline = true;
     }
 
-    if (!initialized) {
+    if (mounted) {
       setState(() {
-        _state = AssistantState.errorSpeechUnavailable;
-        _errorMessage =
-            'Speech recognition is not available on this device.';
+        _state = AssistantState.idle;
       });
     }
   }
 
   @override
   void dispose() {
+    _queryGeneration++;
+    _idleResetTimer?.cancel();
     _pulseController.dispose();
     _voiceService.dispose();
     super.dispose();
   }
 
-  String _getLocaleId() {
-    return _detectedLanguage.toLowerCase() == 'hindi' ? 'hi_IN' : 'en_US';
+  void _scheduleIdleReset({int seconds = 6}) {
+    _idleResetTimer?.cancel();
+    _idleResetTimer = Timer(Duration(seconds: seconds), () {
+      if (mounted) {
+        setState(() {
+          if (_state == AssistantState.completed ||
+              _state == AssistantState.recognitionFailure ||
+              _state == AssistantState.aiServiceUnavailable) {
+            _state = AssistantState.idle;
+          }
+        });
+      }
+    });
   }
 
-  Future<void> _startListening() async {
-    if (_state == AssistantState.listening ||
-        _state == AssistantState.processing ||
-        _state == AssistantState.responding) {
+  /// Resolves the speech recognition locale ID
+  Future<String> _getSpeechLocaleId() async {
+    if (_selectedLanguageMode == 'Marathi') {
+      return await _voiceService.resolveLocale('Marathi');
+    } else if (_selectedLanguageMode == 'Hindi') {
+      return await _voiceService.resolveLocale('Hindi');
+    } else if (_selectedLanguageMode == 'English') {
+      return await _voiceService.resolveLocale('English');
+    }
+    // Auto mode: use detected or default to Hindi/Marathi if available, else English
+    return await _voiceService.resolveLocale(_detectedLanguage);
+  }
+
+  /// Primary button click handler: handles start, stop, cancel, and speaking interruption
+  Future<void> _handleMicButtonTap() async {
+    _idleResetTimer?.cancel();
+
+    // 1. If currently speaking response: interrupt and stop speaking
+    if (_state == AssistantState.speakingResponse) {
+      _queryGeneration++;
+      await _voiceService.stopSpeaking();
+      if (mounted) {
+        setState(() {
+          _isTtsActive = false;
+          _state = AssistantState.completed;
+        });
+        _scheduleIdleReset(seconds: 4);
+      }
       return;
     }
 
+    // 2. If currently listening or recognizing: finish and process immediately
+    if (_state == AssistantState.listening || _state == AssistantState.recognizingSpeech) {
+      await _voiceService.stopListening();
+      return;
+    }
+
+    // 3. If currently processing or fetching: do not interrupt ongoing computation
+    if (_state == AssistantState.processingQuestion ||
+        _state == AssistantState.fetchingOnlineAnswer ||
+        _state == AssistantState.usingLocalKnowledge ||
+        _state == AssistantState.initializingMic) {
+      return;
+    }
+
+    // 4. Otherwise: start new listening session
+    await _startListening();
+  }
+
+  Future<void> _startListening() async {
+    _queryGeneration++;
+    _idleResetTimer?.cancel();
+    await _voiceService.stopSpeaking();
+
     setState(() {
-      _state = AssistantState.listening;
+      _state = AssistantState.initializingMic;
       _currentText = '';
       _responseText = '';
       _errorMessage = '';
+      _answerProvenance = '';
+    });
+
+    // Check hardware & permission
+    final initialized = await _voiceService.initialize();
+    if (!initialized) {
+      final hasPerm = await _voiceService.hasPermission;
+      if (!hasPerm) {
+        if (mounted) {
+          setState(() {
+            _state = AssistantState.permissionDenied;
+            _errorMessage = 'Microphone permission is required for voice guidance. Please allow access.';
+          });
+        }
+      } else {
+        if (mounted) {
+          setState(() {
+            _state = AssistantState.recognitionFailure;
+            _errorMessage = 'Speech recognition hardware is unavailable on this device.';
+          });
+          _scheduleIdleReset(seconds: 5);
+        }
+      }
+      return;
+    }
+
+    // Transition to listening
+    if (!mounted) return;
+    setState(() {
+      _state = AssistantState.listening;
     });
     _pulseController.repeat(reverse: true);
 
@@ -100,26 +210,44 @@ class _VoiceAssistantModalState extends ConsumerState<VoiceAssistantModal>
       final connectivity = ConnectivityService();
       _isOnline = await connectivity.hasConnection();
 
+      final targetLocale = await _getSpeechLocaleId();
+
       final result = await _voiceService.startListening(
-        localeId: _getLocaleId(),
+        localeId: targetLocale,
+        onInterimResult: (words, confidence) {
+          if (mounted && words.trim().isNotEmpty) {
+            setState(() {
+              _state = AssistantState.recognizingSpeech;
+              _currentText = words;
+              if (_selectedLanguageMode == 'Auto') {
+                _detectedLanguage = LanguageDetector.detectLanguage(words);
+              }
+            });
+          }
+        },
       );
+
       _pulseController.stop();
       _pulseController.value = 1.0;
 
       final recognizedText = (result['text'] as String? ?? '').trim();
-      final language = result['language'] as String? ?? 'English';
+      final language = result['language'] as String? ?? _detectedLanguage;
+
+      if (!mounted) return;
 
       setState(() {
         _currentText = recognizedText;
-        _detectedLanguage = language;
+        if (_selectedLanguageMode == 'Auto') {
+          _detectedLanguage = language;
+        }
       });
 
       if (recognizedText.isEmpty) {
         setState(() {
-          _state = AssistantState.errorEmptyQuery;
-          _errorMessage = "I didn't catch that. Please try again.";
+          _state = AssistantState.recognitionFailure;
+          _errorMessage = "No speech detected. Please tap the microphone and speak again.";
         });
-        _resetToIdleAfterDelay();
+        _scheduleIdleReset(seconds: 5);
         return;
       }
 
@@ -129,33 +257,27 @@ class _VoiceAssistantModalState extends ConsumerState<VoiceAssistantModal>
       _pulseController.value = 1.0;
       final msg = e.toString().toLowerCase();
 
+      if (!mounted) return;
+
       if (msg.contains('permission') || msg.contains('denied')) {
         setState(() {
-          _state = AssistantState.errorPermission;
-          _errorMessage =
-              'Microphone permission denied. Please enable it in your device settings.';
-        });
-      } else if (msg.contains('not available') ||
-          msg.contains('unavailable') ||
-          msg.contains('not initialized')) {
-        setState(() {
-          _state = AssistantState.errorSpeechUnavailable;
-          _errorMessage =
-              'Speech recognition is not available on this device.';
+          _state = AssistantState.permissionDenied;
+          _errorMessage = 'Microphone permission was denied. Please enable it in device settings.';
         });
       } else {
         setState(() {
-          _state = AssistantState.errorEmptyQuery;
-          _errorMessage = "I didn't catch that. Please try again.";
+          _state = AssistantState.recognitionFailure;
+          _errorMessage = "Could not recognize speech. Please tap the microphone to try again.";
         });
+        _scheduleIdleReset(seconds: 5);
       }
-      _resetToIdleAfterDelay();
     }
   }
 
   Future<void> _processQuery(String query) async {
+    final int gen = _queryGeneration;
     setState(() {
-      _state = AssistantState.processing;
+      _state = AssistantState.processingQuestion;
     });
 
     bool queryOnline = true;
@@ -165,410 +287,344 @@ class _VoiceAssistantModalState extends ConsumerState<VoiceAssistantModal>
       _isOnline = queryOnline;
     } catch (_) {}
 
+    if (!mounted || gen != _queryGeneration) return;
+
+    // Indicate fetching online vs local knowledge
+    if (queryOnline) {
+      setState(() {
+        _state = AssistantState.fetchingOnlineAnswer;
+      });
+    } else {
+      setState(() {
+        _state = AssistantState.usingLocalKnowledge;
+      });
+    }
+
     try {
-      final response =
-          await _voiceService.processQuery(query, _detectedLanguage);
+      final effectiveLang = (_selectedLanguageMode == 'Auto')
+          ? _detectedLanguage
+          : _selectedLanguageMode;
+
+      final response = await _voiceService.processQuery(query, effectiveLang);
       final text = response['text'] as String? ?? '';
-      final lang = response['language'] as String? ?? _detectedLanguage;
-      final confidence = response['confidence'] as double? ?? 0.0;
+      final lang = response['language'] as String? ?? effectiveLang;
+      final source = response['source'] as String? ?? 'local_knowledge';
+      final confidence = response['confidence'] as double? ?? 0.8;
+
+      if (!mounted || gen != _queryGeneration) return;
+
+      // Handle service totally unavailable
+      if (text.isEmpty || confidence <= 0.0) {
+        setState(() {
+          _state = AssistantState.aiServiceUnavailable;
+          _errorMessage = text.isNotEmpty
+              ? text
+              : 'Verified Kumbh information for this specific query is unavailable. Please call Helpline 1924.';
+          _responseText = _errorMessage;
+          _detectedLanguage = lang;
+          _answerProvenance = 'helpline_referral';
+        });
+        _scheduleIdleReset(seconds: 8);
+        return;
+      }
+
+      if (!mounted || gen != _queryGeneration) return;
 
       setState(() {
         _responseText = text;
         _detectedLanguage = lang;
-        _state = AssistantState.responding;
+        _answerProvenance = (source == 'online_ai') ? 'online_ai' : 'local_knowledge';
+        _state = AssistantState.speakingResponse;
+        _isTtsActive = true;
       });
 
-      if (!queryOnline) {
-        setState(() {
-          _state = AssistantState.errorNetwork;
-          _errorMessage = 'Offline mode. Showing cached responses only.';
-        });
-      } else if (confidence < 0.5 && queryOnline) {
-        setState(() {
-          _state = AssistantState.errorAI;
-          _errorMessage =
-              'AI service currently unavailable. Showing cached guidance.';
-        });
-      }
+      // Play audio response via TTS
+      final spoken = await _voiceService.speak(text, lang);
 
-      if (text.isNotEmpty) {
-        await _voiceService.speak(text, _detectedLanguage);
-      }
+      if (!mounted || gen != _queryGeneration) return;
 
-      _resetToIdleAfterDelay();
+      setState(() {
+        _isTtsActive = false;
+        _state = AssistantState.completed;
+        if (!spoken) {
+          // Speech output unavailable on this device voice engine, text is clearly displayed
+          debugPrint('[VoiceAssistantModal] TTS voice was unavailable; text response displayed.');
+        }
+      });
+      _scheduleIdleReset(seconds: 6);
     } catch (e) {
-      if (!queryOnline) {
+      if (mounted && gen == _queryGeneration) {
         setState(() {
-          _state = AssistantState.errorNetwork;
-          _errorMessage = 'Offline mode. Showing cached responses only.';
+          _state = AssistantState.aiServiceUnavailable;
+          _errorMessage = 'Could not generate answer. Please contact 24x7 Helpline 1924.';
+          _responseText = _errorMessage;
         });
-      } else {
-        setState(() {
-          _state = AssistantState.errorAI;
-          _errorMessage =
-              'AI service currently unavailable. Showing cached guidance.';
-        });
+        _scheduleIdleReset(seconds: 6);
       }
-      _resetToIdleAfterDelay();
     }
   }
 
-  void _resetToIdleAfterDelay() {
-    Future.delayed(const Duration(seconds: 4), () {
-      if (mounted) {
-        setState(() {
-          if (_state != AssistantState.listening &&
-              _state != AssistantState.processing &&
-              _state != AssistantState.responding) {
-            // keep idle after errors only if no new actions
-          }
-          if (_state == AssistantState.errorEmptyQuery ||
-              _state == AssistantState.errorNetwork) {
-            _state = AssistantState.idle;
-          }
-        });
-      }
-    });
-  }
+  // ───────────────────────────────────────────────────────────────────────────
+  // UI Display Strings & Colors for all 12 States
+  // ───────────────────────────────────────────────────────────────────────────
 
-  String _getStateText() {
+  String _getStateStatusLabel() {
     switch (_state) {
-      case AssistantState.listening:
-        return 'Listening...';
-      case AssistantState.processing:
-        return 'Processing...';
-      case AssistantState.responding:
-        return 'Responding...';
-      case AssistantState.errorPermission:
-        return 'Permission Denied';
-      case AssistantState.errorSpeechUnavailable:
-        return 'Speech Unavailable';
-      case AssistantState.errorNetwork:
-        return 'Offline Mode';
-      case AssistantState.errorAI:
-        return 'AI Unavailable';
-      case AssistantState.errorEmptyQuery:
-        return 'Try Again';
       case AssistantState.idle:
-        return 'Tap to ask';
-    }
-  }
-
-  Widget _buildStateIcon() {
-    switch (_state) {
+        return 'Ready • Tap microphone to speak';
+      case AssistantState.initializingMic:
+        return 'Initializing microphone...';
       case AssistantState.listening:
-        return const Icon(Icons.mic, size: 32, color: Colors.white);
-      case AssistantState.processing:
-        return const Icon(Icons.hourglass_empty, size: 32, color: Colors.white);
-      case AssistantState.responding:
-        return const Icon(Icons.volume_up, size: 32, color: Colors.white);
-      case AssistantState.errorPermission:
-      case AssistantState.errorSpeechUnavailable:
-      case AssistantState.errorNetwork:
-      case AssistantState.errorAI:
-      case AssistantState.errorEmptyQuery:
-        return const Icon(Icons.error_outline, size: 32, color: Colors.white);
-      case AssistantState.idle:
-        return const Icon(Icons.mic_none, size: 32, color: Colors.white);
+        return 'Listening... Tap to finish';
+      case AssistantState.recognizingSpeech:
+        return 'Hearing you clearly...';
+      case AssistantState.processingQuestion:
+        return 'Processing your question...';
+      case AssistantState.fetchingOnlineAnswer:
+        return 'Connecting to Online AI...';
+      case AssistantState.usingLocalKnowledge:
+        return 'Using Verified Local Knowledge...';
+      case AssistantState.speakingResponse:
+        return 'Speaking response aloud • Tap to stop';
+      case AssistantState.completed:
+        return 'Answer complete • Tap to ask again';
+      case AssistantState.permissionDenied:
+        return 'Microphone permission required';
+      case AssistantState.recognitionFailure:
+        return 'Recognition failed • Tap to retry';
+      case AssistantState.aiServiceUnavailable:
+        return 'Helpline assistance available';
     }
   }
 
   Color _getButtonColor() {
     switch (_state) {
       case AssistantState.listening:
-        return Colors.red;
-      case AssistantState.processing:
-        return Colors.orange;
-      case AssistantState.responding:
+      case AssistantState.recognizingSpeech:
+        return Colors.red.shade600;
+      case AssistantState.initializingMic:
+      case AssistantState.processingQuestion:
+      case AssistantState.fetchingOnlineAnswer:
+      case AssistantState.usingLocalKnowledge:
+        return Colors.amber.shade800;
+      case AssistantState.speakingResponse:
         return Colors.green.shade600;
-      case AssistantState.errorPermission:
-      case AssistantState.errorSpeechUnavailable:
-      case AssistantState.errorNetwork:
-      case AssistantState.errorAI:
-      case AssistantState.errorEmptyQuery:
-        return Colors.grey.shade600;
+      case AssistantState.completed:
       case AssistantState.idle:
         return const Color(0xFFEA7A1A);
+      case AssistantState.permissionDenied:
+      case AssistantState.recognitionFailure:
+      case AssistantState.aiServiceUnavailable:
+        return Colors.grey.shade700;
     }
   }
 
-  Color _getHeaderBgColor() {
+  Color _getHeaderColor() {
     switch (_state) {
       case AssistantState.listening:
+      case AssistantState.recognizingSpeech:
         return Colors.red.shade700;
-      case AssistantState.processing:
-        return Colors.orange.shade700;
-      case AssistantState.responding:
+      case AssistantState.fetchingOnlineAnswer:
+      case AssistantState.usingLocalKnowledge:
+      case AssistantState.processingQuestion:
+        return Colors.orange.shade800;
+      case AssistantState.speakingResponse:
         return Colors.green.shade700;
       default:
         return const Color(0xFFEA7A1A);
     }
   }
 
+  IconData _getButtonIcon() {
+    switch (_state) {
+      case AssistantState.listening:
+      case AssistantState.recognizingSpeech:
+        return Icons.stop;
+      case AssistantState.initializingMic:
+        return Icons.mic;
+      case AssistantState.processingQuestion:
+      case AssistantState.fetchingOnlineAnswer:
+      case AssistantState.usingLocalKnowledge:
+        return Icons.hourglass_top;
+      case AssistantState.speakingResponse:
+        return Icons.stop; // Allows user to interrupt TTS
+      case AssistantState.permissionDenied:
+        return Icons.mic_off;
+      case AssistantState.recognitionFailure:
+      case AssistantState.aiServiceUnavailable:
+        return Icons.refresh;
+      case AssistantState.completed:
+      case AssistantState.idle:
+        return Icons.mic;
+    }
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
+  // Build Method
+  // ───────────────────────────────────────────────────────────────────────────
+
   @override
   Widget build(BuildContext context) {
-    final isActionable = _state == AssistantState.idle ||
-        _state == AssistantState.errorPermission ||
-        _state == AssistantState.errorSpeechUnavailable ||
-        _state == AssistantState.errorNetwork ||
-        _state == AssistantState.errorAI ||
-        _state == AssistantState.errorEmptyQuery;
-
     return Container(
-      height: MediaQuery.of(context).size.height * 0.72,
+      constraints: BoxConstraints(
+        maxHeight: MediaQuery.of(context).size.height * 0.88,
+      ),
+      height: MediaQuery.of(context).size.height * 0.84,
       decoration: const BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: Column(
         children: [
-          Container(
-            padding: const EdgeInsets.all(24),
-            decoration: BoxDecoration(
-              color: _getHeaderBgColor(),
-              borderRadius:
-                  const BorderRadius.vertical(top: Radius.circular(24)),
-            ),
-            child: Stack(
-              children: [
-                Column(
-                  children: [
-                    ScaleTransition(
-                      scale: _state == AssistantState.listening
-                          ? _pulseAnimation
-                          : const AlwaysStoppedAnimation(1.0),
-                      child: Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.2),
-                          shape: BoxShape.circle,
-                          border: _state == AssistantState.listening
-                              ? Border.all(color: Colors.white.withValues(alpha: 0.5), width: 3)
-                              : null,
-                        ),
-                        child: Icon(
-                          _getHeaderIcon(),
-                          size: 48,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      _getHeaderTitle(),
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 22,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
+          // 1. Header Bar
+          _buildHeaderBar(),
+
+          // 2. Language Selection Pills Bar
+          _buildLanguageSelectionBar(),
+
+          // 3. Scrollable Content Area
+          Expanded(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              physics: const BouncingScrollPhysics(),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (_state == AssistantState.permissionDenied ||
+                      _state == AssistantState.recognitionFailure ||
+                      _state == AssistantState.aiServiceUnavailable)
+                    _buildErrorCard(),
+
+                  if (_currentText.isNotEmpty) _buildUserQueryCard(),
+
+                  if (_responseText.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    _buildResponseCard(),
                   ],
+
+                  if (_currentText.isEmpty &&
+                      _responseText.isEmpty &&
+                      _state != AssistantState.permissionDenied &&
+                      _state != AssistantState.recognitionFailure)
+                    _buildIdleSuggestions(),
+                ],
+              ),
+            ),
+          ),
+
+          // 4. Anchored Bottom Control Bar (mobile safe)
+          _buildBottomControlBar(),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeaderBar() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: _getHeaderColor(),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: Row(
+        children: [
+          ScaleTransition(
+            scale: (_state == AssistantState.listening || _state == AssistantState.recognizingSpeech)
+                ? _pulseAnimation
+                : const AlwaysStoppedAnimation(1.0),
+            child: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.2),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(Icons.temple_hindu, size: 24, color: Colors.white),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Kumbh Voice Assistant',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
-                Positioned(
-                  top: 0,
-                  right: 0,
-                  child: IconButton(
-                    icon: const Icon(Icons.close, color: Colors.white, size: 28),
-                    onPressed: () => Navigator.pop(context),
+                Text(
+                  _isOnline ? 'Online • Marathi, Hindi & English' : 'Offline Mode • Local Verified Knowledge',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.85),
+                    fontSize: 11,
                   ),
                 ),
               ],
             ),
           ),
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                children: [
-                  if (_state == AssistantState.errorPermission ||
-                      _state == AssistantState.errorSpeechUnavailable ||
-                      _state == AssistantState.errorNetwork ||
-                      _state == AssistantState.errorAI ||
-                      _state == AssistantState.errorEmptyQuery)
-                    _buildErrorBanner(),
-                  if (_currentText.isNotEmpty) _buildUserQueryCard(),
-                  const SizedBox(height: 12),
-                  if (_responseText.isNotEmpty) _buildAIResponseCard(),
-                  if (_currentText.isEmpty &&
-                      _responseText.isEmpty &&
-                      !_isErrorState())
-                    _buildIdleHint(),
-                  const Spacer(),
-                  _buildStateBadge(),
-                  const SizedBox(height: 14),
-                  Center(
-                    child: GestureDetector(
-                      onTap: isActionable ? _startListening : null,
-                      child: Container(
-                        width: 88,
-                        height: 88,
-                        decoration: BoxDecoration(
-                          color: _getButtonColor(),
-                          shape: BoxShape.circle,
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withValues(alpha: 0.25),
-                              blurRadius: 14,
-                              offset: const Offset(0, 6),
-                            ),
-                          ],
-                        ),
-                        child: Center(child: _buildStateIcon()),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    _getStateText(),
-                    style: TextStyle(
-                      color: _getStateTextColor(),
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.3,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  if (!_isErrorState())
-                    Text(
-                      'Ask about Kumbh Mela, events, routes, or safety.',
-                      style: TextStyle(
-                        color: Colors.grey.shade500,
-                        fontSize: 12,
-                      ),
-                      textAlign: TextAlign.center,
-                    ),
-                  const SizedBox(height: 16),
-                ],
-              ),
-            ),
+          IconButton(
+            icon: const Icon(Icons.close, color: Colors.white, size: 24),
+            onPressed: () => Navigator.pop(context),
+            tooltip: 'Close',
           ),
         ],
       ),
     );
   }
 
-  bool _isErrorState() {
-    return _state == AssistantState.errorPermission ||
-        _state == AssistantState.errorSpeechUnavailable ||
-        _state == AssistantState.errorNetwork ||
-        _state == AssistantState.errorAI ||
-        _state == AssistantState.errorEmptyQuery;
-  }
-
-  IconData _getHeaderIcon() {
-    switch (_state) {
-      case AssistantState.listening:
-        return Icons.mic;
-      case AssistantState.processing:
-        return Icons.hourglass_empty;
-      case AssistantState.responding:
-        return Icons.volume_up;
-      case AssistantState.errorPermission:
-      case AssistantState.errorSpeechUnavailable:
-      case AssistantState.errorNetwork:
-      case AssistantState.errorAI:
-      case AssistantState.errorEmptyQuery:
-        return Icons.info_outline;
-      case AssistantState.idle:
-        return Icons.mic;
-    }
-  }
-
-  String _getHeaderTitle() {
-    switch (_state) {
-      case AssistantState.listening:
-        return 'Listening...';
-      case AssistantState.processing:
-        return 'Processing...';
-      case AssistantState.responding:
-        return 'Responding...';
-      default:
-        return 'AI Voice Assistant';
-    }
-  }
-
-  Color _getStateTextColor() {
-    switch (_state) {
-      case AssistantState.listening:
-        return Colors.red;
-      case AssistantState.processing:
-        return Colors.orange;
-      case AssistantState.responding:
-        return Colors.green.shade700;
-      case AssistantState.errorPermission:
-      case AssistantState.errorSpeechUnavailable:
-      case AssistantState.errorEmptyQuery:
-        return Colors.red.shade700;
-      case AssistantState.errorNetwork:
-      case AssistantState.errorAI:
-        return Colors.orange.shade800;
-      case AssistantState.idle:
-        return Colors.grey.shade700;
-    }
-  }
-
-  Widget _buildErrorBanner() {
-    Color bg;
-    Color border;
-    Color textColor;
-    IconData icon;
-
-    switch (_state) {
-      case AssistantState.errorPermission:
-        bg = Colors.red.shade50;
-        border = Colors.red.shade300;
-        textColor = Colors.red.shade800;
-        icon = Icons.mic_off;
-        break;
-      case AssistantState.errorSpeechUnavailable:
-        bg = Colors.red.shade50;
-        border = Colors.red.shade300;
-        textColor = Colors.red.shade800;
-        icon = Icons.not_interested;
-        break;
-      case AssistantState.errorNetwork:
-        bg = Colors.orange.shade50;
-        border = Colors.orange.shade300;
-        textColor = Colors.orange.shade800;
-        icon = Icons.wifi_off;
-        break;
-      case AssistantState.errorAI:
-        bg = Colors.orange.shade50;
-        border = Colors.orange.shade300;
-        textColor = Colors.orange.shade800;
-        icon = Icons.cloud_off;
-        break;
-      case AssistantState.errorEmptyQuery:
-      default:
-        bg = Colors.grey.shade100;
-        border = Colors.grey.shade300;
-        textColor = Colors.grey.shade800;
-        icon = Icons.refresh;
-        break;
-    }
-
+  Widget _buildLanguageSelectionBar() {
+    final modes = ['Auto', 'मराठी', 'हिंदी', 'English'];
     return Container(
-      width: double.infinity,
-      margin: const EdgeInsets.only(bottom: 16),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: border, width: 1.5),
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      color: const Color(0xFFFFF6ED),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(icon, color: textColor, size: 22),
-          const SizedBox(width: 10),
+          const Icon(Icons.translate, size: 16, color: Color(0xFFEA7A1A)),
+          const SizedBox(width: 8),
+          const Text(
+            'Language:',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.black87),
+          ),
+          const SizedBox(width: 8),
           Expanded(
-            child: Text(
-              _errorMessage,
-              style: TextStyle(
-                color: textColor,
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                height: 1.3,
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: modes.map((mode) {
+                  final isSelected = (_selectedLanguageMode == mode);
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(mode),
+                      selected: isSelected,
+                      selectedColor: const Color(0xFFEA7A1A),
+                      labelStyle: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                        color: isSelected ? Colors.white : const Color(0xFFEA7A1A),
+                      ),
+                      backgroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        side: BorderSide(
+                          color: isSelected ? const Color(0xFFEA7A1A) : const Color(0xFFFFCC80),
+                        ),
+                      ),
+                      onSelected: (selected) {
+                        if (selected) {
+                          setState(() {
+                            _selectedLanguageMode = mode;
+                            if (mode == 'मराठी') _detectedLanguage = 'Marathi';
+                            if (mode == 'हिंदी') _detectedLanguage = 'Hindi';
+                            if (mode == 'English') _detectedLanguage = 'English';
+                          });
+                        }
+                      },
+                    ),
+                  );
+                }).toList(),
               ),
             ),
           ),
@@ -580,96 +636,160 @@ class _VoiceAssistantModalState extends ConsumerState<VoiceAssistantModal>
   Widget _buildUserQueryCard() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: Colors.grey.shade100,
         borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.grey.shade300),
       ),
-      child: Row(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: Colors.grey.shade400,
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.person, color: Colors.white, size: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.person, size: 16, color: Colors.grey),
+                  SizedBox(width: 6),
+                  Text('You asked:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey)),
+                ],
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEA7A1A).withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  _detectedLanguage,
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFFEA7A1A)),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'You asked:',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: Colors.grey,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _currentText,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    color: Colors.black87,
-                    height: 1.3,
-                  ),
-                ),
-              ],
-            ),
+          const SizedBox(height: 6),
+          Text(
+            _currentText,
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: Colors.black87),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildAIResponseCard() {
+  Widget _buildResponseCard() {
+    final isOnlineAnswer = (_answerProvenance == 'online_ai');
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF3E0),
+        color: const Color(0xFFFFF8F0),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFFFCC80), width: 1),
+        border: Border.all(color: const Color(0xFFFFCC80), width: 1.2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    _isTtsActive ? Icons.volume_up : Icons.verified,
+                    size: 16,
+                    color: const Color(0xFFEA7A1A),
+                  ),
+                  const SizedBox(width: 6),
+                  const Text('Assistant:', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xFFEA7A1A))),
+                ],
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: isOnlineAnswer ? Colors.green.shade50 : Colors.orange.shade50,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: isOnlineAnswer ? Colors.green.shade300 : Colors.orange.shade300),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(isOnlineAnswer ? Icons.cloud_done : Icons.storage, size: 12, color: isOnlineAnswer ? Colors.green.shade700 : Colors.orange.shade800),
+                    const SizedBox(width: 4),
+                    Text(
+                      isOnlineAnswer ? 'Online AI' : 'Verified Local DB',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                        color: isOnlineAnswer ? Colors.green.shade800 : Colors.orange.shade900,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            _responseText,
+            style: const TextStyle(fontSize: 14.5, height: 1.45, color: Colors.black87),
+          ),
+          if (_isTtsActive) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                SizedBox(
+                  width: 12,
+                  height: 12,
+                  child: CircularProgressIndicator(strokeWidth: 2, color: Colors.green.shade700),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  'Speaking aloud in $_detectedLanguage...',
+                  style: TextStyle(fontSize: 11, fontStyle: FontStyle.italic, color: Colors.green.shade800),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildErrorCard() {
+    IconData icon = Icons.info_outline;
+    Color bg = Colors.red.shade50;
+    Color border = Colors.red.shade200;
+    Color textCol = Colors.red.shade800;
+
+    if (_state == AssistantState.permissionDenied) {
+      icon = Icons.mic_off;
+    } else if (_state == AssistantState.aiServiceUnavailable) {
+      bg = Colors.orange.shade50;
+      border = Colors.orange.shade200;
+      textCol = Colors.orange.shade900;
+      icon = Icons.phone_in_talk;
+    }
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: border),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            padding: const EdgeInsets.all(6),
-            decoration: const BoxDecoration(
-              color: Color(0xFFEA7A1A),
-              shape: BoxShape.circle,
-            ),
-            child:
-                const Icon(Icons.temple_hindu, color: Colors.white, size: 16),
-          ),
+          Icon(icon, color: textCol, size: 20),
           const SizedBox(width: 10),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'AI Assistant:',
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: Color(0xFFEA7A1A),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  _responseText,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    color: Colors.black87,
-                    height: 1.4,
-                  ),
-                ),
-              ],
+            child: Text(
+              _errorMessage.isNotEmpty ? _errorMessage : 'Unable to complete voice request.',
+              style: TextStyle(color: textCol, fontSize: 13, fontWeight: FontWeight.w600),
             ),
           ),
         ],
@@ -677,119 +797,118 @@ class _VoiceAssistantModalState extends ConsumerState<VoiceAssistantModal>
     );
   }
 
-  Widget _buildIdleHint() {
-    return Expanded(
-      child: Center(
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.tips_and_updates_outlined,
-                size: 52,
-                color: Colors.orange.shade200,
+  Widget _buildIdleSuggestions() {
+    return Column(
+      children: [
+        const SizedBox(height: 16),
+        Icon(Icons.record_voice_over_outlined, size: 48, color: Colors.orange.shade200),
+        const SizedBox(height: 12),
+        const Text(
+          'Frequently Asked Pilgrimage Questions:',
+          style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.grey),
+        ),
+        const SizedBox(height: 10),
+        _buildSuggestionChip('रामकुंड बद्दल माहिती द्या (मराठी)', query: 'रामकुंड बद्दल माहिती द्या', lang: 'Marathi'),
+        _buildSuggestionChip('रामकुंड के बारे में बताओ (हिंदी)', query: 'रामकुंड के बारे में बताओ', lang: 'Hindi'),
+        _buildSuggestionChip('Tell me about Ramkund (English)', query: 'Tell me about Ramkund.', lang: 'English'),
+        _buildSuggestionChip('Kumbh 24x7 Helpline: 1924', query: 'Emergency Helpline 1924', lang: 'English'),
+      ],
+    );
+  }
+
+  Widget _buildSuggestionChip(String label, {required String query, required String lang}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: InkWell(
+        onTap: () {
+          setState(() {
+            _currentText = query;
+            _detectedLanguage = lang;
+          });
+          _processQuery(query);
+        },
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          decoration: BoxDecoration(
+            color: const Color(0xFFFFF6ED),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: const Color(0xFFFFCC80)),
+          ),
+          child: Text(
+            label,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: Color(0xFFEA7A1A)),
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBottomControlBar() {
+    return SafeArea(
+      top: false,
+      child: Container(
+        padding: const EdgeInsets.only(left: 16, right: 16, top: 10, bottom: 12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.06),
+              blurRadius: 4,
+              offset: const Offset(0, -2),
+            ),
+          ],
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              _getStateStatusLabel(),
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: _getButtonColor(),
               ),
-              const SizedBox(height: 16),
-              const Text(
-                'Try asking:',
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.grey,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Center(
+              child: GestureDetector(
+                onTap: _handleMicButtonTap,
+                child: Container(
+                  width: 68,
+                  height: 68,
+                  decoration: BoxDecoration(
+                    color: _getButtonColor(),
+                    shape: BoxShape.circle,
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.2),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: Center(
+                    child: Icon(_getButtonIcon(), size: 30, color: Colors.white),
+                  ),
                 ),
               ),
-              const SizedBox(height: 12),
-              _buildHintChip('What is Kumbh Mela?'),
-              _buildHintChip('Tell me about Ramkund'),
-              _buildHintChip('Emergency helpline numbers'),
-              _buildHintChip('Best time for holy dip'),
-            ],
-          ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              (_state == AssistantState.speakingResponse)
+                  ? 'Tap button to stop speaking'
+                  : (_state == AssistantState.listening || _state == AssistantState.recognizingSpeech)
+                      ? 'Tap button to finish speaking'
+                      : 'Tap button to ask a question',
+              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+            ),
+          ],
         ),
       ),
-    );
-  }
-
-  Widget _buildHintChip(String text) {
-    return Container(
-      margin: const EdgeInsets.symmetric(vertical: 4),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFFF3E0),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFFFFCC80)),
-      ),
-      child: Text(
-        text,
-        style: const TextStyle(
-          fontSize: 14,
-          color: Color(0xFFEA7A1A),
-          fontWeight: FontWeight.w500,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStateBadge() {
-    if (_state == AssistantState.idle ||
-        _state == AssistantState.errorPermission ||
-        _state == AssistantState.errorSpeechUnavailable) {
-      return const SizedBox.shrink();
-    }
-
-    IconData icon;
-    String label;
-    Color color;
-
-    switch (_state) {
-      case AssistantState.listening:
-        icon = Icons.mic;
-        label = 'Hearing you clearly';
-        color = Colors.red;
-        break;
-      case AssistantState.processing:
-        icon = Icons.autorenew;
-        label = 'Finding the best answer...';
-        color = Colors.orange;
-        break;
-      case AssistantState.responding:
-        icon = Icons.volume_up;
-        label = 'Speaking response aloud';
-        color = Colors.green.shade700;
-        break;
-      case AssistantState.errorNetwork:
-        icon = Icons.wifi_off;
-        label = 'Using local knowledge base';
-        color = Colors.orange;
-        break;
-      case AssistantState.errorAI:
-        icon = Icons.cloud_off;
-        label = 'Using cached guidance';
-        color = Colors.orange.shade700;
-        break;
-      case AssistantState.errorEmptyQuery:
-        icon = Icons.refresh;
-        label = 'Tap mic to try again';
-        color = Colors.grey;
-        break;
-      default:
-        return const SizedBox.shrink();
-    }
-
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Icon(icon, color: color, size: 16),
-        const SizedBox(width: 6),
-        Text(
-          label,
-          style: TextStyle(
-            color: color,
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ],
     );
   }
 }

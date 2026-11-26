@@ -30,7 +30,7 @@ class HybridAnnouncementRepository implements AnnouncementRepository {
         final List<dynamic> list = response.data['data'] ?? [];
         final items = list.map((j) => AnnouncementModel.fromMap(j as Map<String, dynamic>)).toList();
         await _cacheAnnouncements(items);
-        return _getAnnouncementsFromDb(category: category);
+        return await _getAnnouncementsFromDb(category: category);
       }
     } catch (e) {
       debugPrint('[AnnouncementRepository] API initial fetch failed: $e');
@@ -45,8 +45,14 @@ class HybridAnnouncementRepository implements AnnouncementRepository {
     List<dynamic> args = [];
 
     if (category != null && category != 'All') {
-      sql += " AND UPPER(category) = UPPER(?)";
-      args.add(category);
+      if (category.toLowerCase() == 'official') {
+        sql += " AND (UPPER(source_type) = 'OFFICIAL_GOVERNMENT' OR source_type IS NULL)";
+      } else if (category.toLowerCase() == 'news') {
+        sql += " AND UPPER(source_type) = 'INDEPENDENT_PUBLISHER'";
+      } else {
+        sql += " AND UPPER(category) = UPPER(?)";
+        args.add(category);
+      }
     }
 
     sql += " ORDER BY CASE priority WHEN 'CRITICAL' THEN 1 WHEN 'IMPORTANT' THEN 2 ELSE 3 END, published_at DESC";

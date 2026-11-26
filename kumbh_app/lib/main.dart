@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'bootstrap/app_startup.dart';
 import 'app/app.dart';
@@ -57,11 +58,12 @@ class _StartupErrorApp extends StatelessWidget {
                 const SizedBox(height: 24),
                 ElevatedButton.icon(
                   onPressed: () {
-                    // Allow the user to retry – restart the engine
-                    main();
+                    // Close and relaunch — avoids leaking widget trees
+                    // from calling runApp() multiple times
+                    SystemNavigator.pop();
                   },
                   icon: const Icon(Icons.refresh),
-                  label: const Text('Retry'),
+                  label: const Text('Restart App'),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: Colors.orangeAccent,
                     foregroundColor: Colors.black,

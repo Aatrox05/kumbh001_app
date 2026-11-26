@@ -6,6 +6,8 @@ import '../network/dio_client.dart';
 import '../network/connectivity_service.dart';
 import '../storage/app_database.dart';
 import '../../features/announcements/data/announcement_model.dart';
+import '../../features/events/data/event_model.dart';
+import '../../features/explore/data/place_model.dart';
 import '../../app/providers.dart';
 
 enum SyncStatus { idle, syncing, upToDate, offline, error }
@@ -44,20 +46,31 @@ class SyncServiceNotifier extends StateNotifier<SyncState> {
   final ConnectivityService _connectivity;
   String? _lastEtag;
 
-  SyncServiceNotifier(this._dbHelper, this._dioClient, this._connectivity)
+  final Ref _ref;
+  StreamSubscription<bool>? _connectivitySubscription;
+
+  SyncServiceNotifier(this._dbHelper, this._dioClient, this._connectivity, this._ref)
       : super(SyncState(status: SyncStatus.idle, lastVersion: 0)) {
     _initAndStartSync();
   }
 
+  @override
+  void dispose() {
+    _connectivitySubscription?.cancel();
+    super.dispose();
+  }
+
   Future<void> _initAndStartSync() async {
     final savedVersion = await _loadSavedVersion();
+    if (!mounted) return;
     state = state.copyWith(lastVersion: savedVersion);
 
     // Initial background sync
     triggerIncrementalSync(null);
 
     // Listen to network reconnection
-    _connectivity.connectivityStream.listen((isConnected) {
+    _connectivitySubscription = _connectivity.connectivityStream.listen((isConnected) {
+      if (!mounted) return;
       if (isConnected) {
         triggerIncrementalSync(null);
       } else {
@@ -163,19 +176,22 @@ class SyncServiceNotifier extends StateNotifier<SyncState> {
               if (action == 'DELETED') {
                 await txn.delete('events', where: 'id = ?', whereArgs: [id]);
               } else {
-                await txn.insert('events', itemData, conflictAlgorithm: ConflictAlgorithm.replace);
+                final model = EventModel.fromMap(itemData);
+                await txn.insert('events', model.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
               }
             } else if (entity == 'place') {
               if (action == 'DELETED') {
                 await txn.delete('places', where: 'id = ?', whereArgs: [id]);
               } else {
-                await txn.insert('places', itemData, conflictAlgorithm: ConflictAlgorithm.replace);
+                final model = Place.fromMap(itemData);
+                await txn.insert('places', model.toMap(), conflictAlgorithm: ConflictAlgorithm.replace);
               }
             } else if (entity == 'emergency') {
               if (action == 'DELETED') {
                 await txn.delete('emergency_facilities', where: 'id = ?', whereArgs: [id]);
               } else {
-                await txn.insert('emergency_facilities', itemData, conflictAlgorithm: ConflictAlgorithm.replace);
+                final sanitized = _sanitizeEmergencyFacility(itemData);
+                await txn.insert('emergency_facilities', sanitized, conflictAlgorithm: ConflictAlgorithm.replace);
               }
             }
           }
@@ -191,16 +207,16 @@ class SyncServiceNotifier extends StateNotifier<SyncState> {
         );
 
         // SELECTIVE INVALIDATION: Trigger Riverpod invalidation ONLY for changed entities
-        if (ref != null) {
-          if (updatedEntities.contains('announcement')) {
-            ref.invalidate(announcementsListProvider);
-          }
-          if (updatedEntities.contains('event')) {
-            ref.invalidate(eventsListProvider);
-          }
-          if (updatedEntities.contains('place')) {
-            ref.invalidate(placesListProvider);
-          }
+        final targetRef = ref ?? _ref;
+        if (updatedEntities.contains('announcement')) {
+          targetRef.invalidate(announcementsListProvider);
+          targetRef.invalidate(latestOfficialAnnouncementsProvider);
+        }
+        if (updatedEntities.contains('event')) {
+          targetRef.invalidate(eventsListProvider);
+        }
+        if (updatedEntities.contains('place')) {
+          targetRef.invalidate(placesListProvider);
         }
       }
     } catch (e) {
@@ -211,11 +227,25 @@ class SyncServiceNotifier extends StateNotifier<SyncState> {
       );
     }
   }
+
+  static Map<String, dynamic> _sanitizeEmergencyFacility(Map<String, dynamic> raw) {
+    const validColumns = {
+      'id', 'name', 'type', 'phone', 'secondary_phone', 'address',
+      'latitude', 'longitude', 'capacity', 'current_status', 'is_verified'
+    };
+    final sanitized = <String, dynamic>{};
+    for (final entry in raw.entries) {
+      if (validColumns.contains(entry.key)) {
+        sanitized[entry.key] = entry.value;
+      }
+    }
+    return sanitized;
+  }
 }
 
 final syncServiceProvider = StateNotifierProvider<SyncServiceNotifier, SyncState>((ref) {
   final db = ref.watch(appDatabaseProvider);
   final dio = ref.watch(dioClientProvider);
   final conn = ref.watch(connectivityServiceProvider);
-  return SyncServiceNotifier(db, dio, conn);
+  return SyncServiceNotifier(db, dio, conn, ref);
 });

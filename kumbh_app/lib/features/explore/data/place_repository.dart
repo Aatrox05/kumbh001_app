@@ -44,7 +44,7 @@ class HybridPlaceRepository implements PlaceRepository {
         final List<dynamic> list = response.data['data'] ?? [];
         final places = list.map((json) => Place.fromMap(json as Map<String, dynamic>)).toList();
         await _cachePlaces(places);
-        return _getPlacesFromLocalDb(
+        return await _getPlacesFromLocalDb(
           query: query,
           category: category,
           crowdLevel: crowdLevel,

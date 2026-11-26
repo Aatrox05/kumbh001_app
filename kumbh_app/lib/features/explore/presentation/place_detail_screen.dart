@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:kumbh_app/l10n/app_localizations.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../data/place_model.dart';
 import '../../common/common_widgets.dart';
@@ -35,15 +36,20 @@ class PlaceDetailScreen extends StatelessWidget {
   }
 
   Future<void> _openInMaps(BuildContext context) async {
-    final uri = Uri.parse(
-      'https://www.google.com/maps/search/?api=1&query=${place.latitude},${place.longitude}',
-    );
+    final query = place.latitude != 0.0 && place.longitude != 0.0
+        ? '${place.latitude},${place.longitude}'
+        : '${place.name}, ${place.description.split('·').last.trim()}';
+    final uri = Uri.https('www.google.com', '/maps/search/', {
+      'api': '1',
+      'query': query,
+    });
     if (await canLaunchUrl(uri)) {
       await launchUrl(uri, mode: LaunchMode.externalApplication);
     } else {
       if (context.mounted) {
+        final l10n = AppLocalizations.of(context)!;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open maps')),
+          SnackBar(content: Text(l10n.couldNotOpenMaps)),
         );
       }
     }
@@ -51,6 +57,7 @@ class PlaceDetailScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final crowdColor = _crowdColor(place.crowdLevel);
     final screenHeight = MediaQuery.of(context).size.height;
 
@@ -69,7 +76,7 @@ class PlaceDetailScreen extends StatelessWidget {
                 padding: EdgeInsets.all(8.0),
                 child: CircleAvatar(
                   backgroundColor: Colors.white,
-                  child: Icon(Icons.arrow_back, color: Colors.black, size: 18),
+                  child: Icon(Icons.arrow_back_rounded, color: Colors.black, size: 18),
                 ),
               ),
             ),
@@ -80,6 +87,8 @@ class PlaceDetailScreen extends StatelessWidget {
                   SmartImage(
                     source: place.imageUrl,
                     fit: BoxFit.cover,
+                    fallback: PlaceImageFallback(
+                        isFood: place.category.toUpperCase() == 'RESTAURANTS'),
                     provenance: place.imageUrl.startsWith('http')
                         ? ImageProvenance.networkVerified
                         : ImageProvenance.assetVerified,
@@ -115,7 +124,7 @@ class PlaceDetailScreen extends StatelessWidget {
                         const SizedBox(height: 4),
                         Row(
                           children: [
-                            const Icon(Icons.location_on,
+                            const Icon(Icons.location_on_rounded,
                                 color: Color(0xFFFF8A65), size: 16),
                             const SizedBox(width: 4),
                             Text(
@@ -126,16 +135,18 @@ class PlaceDetailScreen extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(width: 12),
-                            const Icon(Icons.near_me,
-                                color: Colors.white70, size: 14),
-                            const SizedBox(width: 2),
-                            Text(
-                              '${place.distanceKm.toStringAsFixed(1)} km away',
-                              style: const TextStyle(
-                                color: Colors.white70,
-                                fontSize: 13,
+                            if (place.distanceKm > 0) ...[
+                              const Icon(Icons.near_me_rounded,
+                                  color: Colors.white70, size: 14),
+                              const SizedBox(width: 2),
+                              Text(
+                                '${place.distanceKm.toStringAsFixed(1)} ${l10n.kmAway}',
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 13,
+                                ),
                               ),
-                            ),
+                            ],
                           ],
                         ),
                       ],
@@ -157,12 +168,14 @@ class PlaceDetailScreen extends StatelessWidget {
                   Row(
                     children: [
                       // Crowd level chip
-                      _InfoChip(
-                        icon: _crowdIcon(place.crowdLevel),
-                        label: 'Crowd: ${place.crowdLevel}',
-                        color: crowdColor,
-                      ),
-                      const SizedBox(width: 8),
+                      if (place.crowdLevel.toLowerCase() != 'unknown') ...[
+                        _InfoChip(
+                          icon: _crowdIcon(place.crowdLevel),
+                          label: '${l10n.crowdLabel}: ${place.crowdLevel}',
+                          color: crowdColor,
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       // Category chip
                       _InfoChip(
                         icon: Icons.category_outlined,
@@ -174,9 +187,9 @@ class PlaceDetailScreen extends StatelessWidget {
                   const SizedBox(height: 20),
 
                   // ── Description ────────────────────────────────────────
-                  const Text(
-                    'About this place',
-                    style: TextStyle(
+                  Text(
+                    l10n.aboutThisPlace,
+                    style: const TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.bold,
                       color: Color(0xFF333333),
@@ -186,7 +199,7 @@ class PlaceDetailScreen extends StatelessWidget {
                   Text(
                     place.description.isNotEmpty
                         ? place.description
-                        : 'No description available for this place.',
+                        : l10n.noDescriptionAvailable,
                     style: const TextStyle(
                       fontSize: 14,
                       color: Colors.black87,
@@ -197,9 +210,9 @@ class PlaceDetailScreen extends StatelessWidget {
 
                   // ── Location coordinates card ──────────────────────────
                   if (place.latitude != 0.0 && place.longitude != 0.0) ...[
-                    const Text(
-                      'Location',
-                      style: TextStyle(
+                    Text(
+                      l10n.location,
+                      style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.bold,
                         color: Color(0xFF333333),
@@ -208,7 +221,6 @@ class PlaceDetailScreen extends StatelessWidget {
                     const SizedBox(height: 8),
                     Container(
                       decoration: BoxDecoration(
-                        color: Colors.white,
                         borderRadius: BorderRadius.circular(12),
                         boxShadow: const [
                           BoxShadow(
@@ -217,25 +229,29 @@ class PlaceDetailScreen extends StatelessWidget {
                               offset: Offset(0, 2))
                         ],
                       ),
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 4),
-                        leading: const CircleAvatar(
-                          backgroundColor: Color(0xFFFFF3E0),
-                          child: Icon(Icons.map_outlined,
+                      child: Material(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(12),
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 4),
+                          leading: const CircleAvatar(
+                            backgroundColor: Color(0xFFFFF3E0),
+                            child: Icon(Icons.map_rounded,
+                                color: Color(0xFFEA7A1A)),
+                          ),
+                          title: Text(
+                            '${place.latitude.toStringAsFixed(5)}, ${place.longitude.toStringAsFixed(5)}',
+                            style: const TextStyle(
+                                fontSize: 13, fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Text(l10n.tapToOpenMaps,
+                              style:
+                                  const TextStyle(fontSize: 12, color: Colors.black45)),
+                          trailing: const Icon(Icons.open_in_new_rounded,
                               color: Color(0xFFEA7A1A)),
+                          onTap: () => _openInMaps(context),
                         ),
-                        title: Text(
-                          '${place.latitude.toStringAsFixed(5)}, ${place.longitude.toStringAsFixed(5)}',
-                          style: const TextStyle(
-                              fontSize: 13, fontWeight: FontWeight.w600),
-                        ),
-                        subtitle: const Text('Tap to open in Maps',
-                            style:
-                                TextStyle(fontSize: 12, color: Colors.black45)),
-                        trailing: const Icon(Icons.open_in_new,
-                            color: Color(0xFFEA7A1A)),
-                        onTap: () => _openInMaps(context),
                       ),
                     ),
                     const SizedBox(height: 24),
@@ -247,8 +263,8 @@ class PlaceDetailScreen extends StatelessWidget {
                       Expanded(
                         child: ElevatedButton.icon(
                           onPressed: () => _openInMaps(context),
-                          icon: const Icon(Icons.directions),
-                          label: const Text('Get Directions'),
+                          icon: const Icon(Icons.directions_rounded),
+                          label: Text(l10n.getDirections),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: const Color(0xFFEA7A1A),
                             foregroundColor: Colors.white,

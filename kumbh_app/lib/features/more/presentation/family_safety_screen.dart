@@ -29,11 +29,11 @@ class _FamilySafetyScreenState extends ConsumerState<FamilySafetyScreen> {
             const SizedBox(height: 12),
             const Row(
               children: [
-                CircleAvatar(backgroundColor: Color(0xFFFF7A00), child: Icon(Icons.group, color: Colors.white)),
+                CircleAvatar(backgroundColor: Color(0xFFFF7A00), child: Icon(Icons.group_rounded, color: Colors.white)),
                 SizedBox(width: 8),
-                CircleAvatar(backgroundColor: Color(0xFFFF7A00), child: Icon(Icons.person, color: Colors.white)),
+                CircleAvatar(backgroundColor: Color(0xFFFF7A00), child: Icon(Icons.person_rounded, color: Colors.white)),
                 SizedBox(width: 8),
-                CircleAvatar(backgroundColor: Color(0xFFFF7A00), child: Icon(Icons.person_outline, color: Colors.white)),
+                CircleAvatar(backgroundColor: Color(0xFFFF7A00), child: Icon(Icons.person_outline_rounded, color: Colors.white)),
               ],
             ),
             const SizedBox(height: 16),
@@ -69,12 +69,12 @@ class _FamilySafetyScreenState extends ConsumerState<FamilySafetyScreen> {
                         return ListTile(
                           leading: const CircleAvatar(
                             backgroundColor: Color(0xFFEEEEEE),
-                            child: Icon(Icons.person, color: Colors.grey),
+                            child: Icon(Icons.person_rounded, color: Colors.grey),
                           ),
                           title: Text(m.name, style: const TextStyle(fontWeight: FontWeight.w600)),
                           subtitle: Text(m.phone),
                           trailing: IconButton(
-                            icon: const Icon(Icons.delete_outline, color: Colors.red),
+                            icon: const Icon(Icons.delete_outline_rounded, color: Colors.red),
                             onPressed: () async {
                               if (m.id != null) {
                                 await ref.read(contactsProvider.notifier).deleteContact(m.id!);

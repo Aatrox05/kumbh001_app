@@ -22,9 +22,14 @@ async function enforceSecurityGuard(req, res, next) {
       return next();
     }
 
-    // 2. Always allow Auth login/register & Security Unlock endpoints for admin incident resolution
+    // 2. Always allow Auth login/register, Security Unlock, and life-safety SOS endpoints during lockdown
     const path = req.path || req.originalUrl;
-    if (path.includes('/auth/login') || path.includes('/auth/register') || path.includes('/security/unlock')) {
+    if (
+      path.includes('/auth/login') ||
+      path.includes('/auth/register') ||
+      path.includes('/security/unlock') ||
+      path.includes('/sos')
+    ) {
       return next();
     }
 

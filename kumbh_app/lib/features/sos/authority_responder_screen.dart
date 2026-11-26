@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -18,18 +19,31 @@ class _AuthorityResponderScreenState
   String _activeFilter = 'ALL';
   String _userRole = '';
   String _userName = '';
+  DateTime? _lastRefreshedAt;
+  Timer? _pollingTimer;
 
-  final _usernameController = TextEditingController(text: 'police_control');
-  final _passwordController = TextEditingController(text: 'PoliceDuty2027!');
+  // Real credentials entered by officer; initially empty for production security
+  final _usernameController = TextEditingController();
+  final _passwordController = TextEditingController();
 
   List<Map<String, dynamic>> _sosAlerts = [];
   String? _errorMessage;
 
   @override
   void dispose() {
+    _pollingTimer?.cancel();
     _usernameController.dispose();
     _passwordController.dispose();
     super.dispose();
+  }
+
+  void _startLivePolling() {
+    _pollingTimer?.cancel();
+    _pollingTimer = Timer.periodic(const Duration(seconds: 15), (_) {
+      if (mounted && _isAuthenticated && !_isLoading) {
+        _fetchAlerts(isBackground: true);
+      }
+    });
   }
 
   Future<void> _login([String? username, String? password]) async {
@@ -38,7 +52,7 @@ class _AuthorityResponderScreenState
 
     if (u.isEmpty || p.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please enter username and password')),
+        const SnackBar(content: Text('Please enter officer username and password')),
       );
       return;
     }
@@ -59,22 +73,30 @@ class _AuthorityResponderScreenState
 
         dio.setAuthToken(token);
 
-        setState(() {
-          _isAuthenticated = true;
-          _userRole = user?['role'] ?? 'OFFICER';
-          _userName = user?['name'] ?? u;
-        });
+        if (mounted) {
+          setState(() {
+            _isAuthenticated = true;
+            _userRole = user?['role'] ?? 'OFFICER';
+            _userName = user?['name'] ?? u;
+            _errorMessage = null;
+          });
+        }
 
+        _startLivePolling();
         await _fetchAlerts();
       } else {
-        setState(() {
-          _errorMessage = 'Invalid authority credentials';
-        });
+        if (mounted) {
+          setState(() {
+            _errorMessage = 'Invalid authority credentials';
+          });
+        }
       }
     } catch (e) {
-      setState(() {
-        _errorMessage = 'Login failed: Could not connect to Central Command.';
-      });
+      if (mounted) {
+        setState(() {
+          _errorMessage = 'Login failed: Could not connect to Central Command.';
+        });
+      }
     } finally {
       if (mounted) {
         setState(() {
@@ -85,20 +107,26 @@ class _AuthorityResponderScreenState
   }
 
   void _logout() {
+    _pollingTimer?.cancel();
+    _pollingTimer = null;
     ref.read(dioClientProvider).setAuthToken(null);
     setState(() {
       _isAuthenticated = false;
       _sosAlerts = [];
       _userRole = '';
       _userName = '';
+      _lastRefreshedAt = null;
+      _errorMessage = null;
     });
   }
 
-  Future<void> _fetchAlerts() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
+  Future<void> _fetchAlerts({bool isBackground = false}) async {
+    if (!isBackground) {
+      setState(() {
+        _isLoading = true;
+        _errorMessage = null;
+      });
+    }
 
     try {
       final dio = ref.read(dioClientProvider);
@@ -107,16 +135,24 @@ class _AuthorityResponderScreenState
 
       if (response.statusCode == 200 && response.data != null) {
         final List<dynamic> list = response.data['data'] ?? [];
-        setState(() {
-          _sosAlerts = list.map((e) => Map<String, dynamic>.from(e)).toList();
-        });
+        if (mounted) {
+          setState(() {
+            _sosAlerts = list.map((e) => Map<String, dynamic>.from(e)).toList();
+            _lastRefreshedAt = DateTime.now();
+            _errorMessage = null;
+          });
+        }
       }
     } catch (e) {
-      setState(() {
-        _errorMessage = 'Failed to load live SOS alerts: $e';
-      });
-    } finally {
       if (mounted) {
+        setState(() {
+          _errorMessage = isBackground
+              ? 'Warning: Live sync connection intermittent'
+              : 'Failed to load live SOS alerts: $e';
+        });
+      }
+    } finally {
+      if (mounted && !isBackground) {
         setState(() {
           _isLoading = false;
         });
@@ -124,41 +160,128 @@ class _AuthorityResponderScreenState
     }
   }
 
-  Future<void> _updateAlertStatus(int id, String newStatus) async {
+  Future<void> _updateAlertStatus(
+    int id,
+    String newStatus, {
+    String currentStatus = 'RECEIVED',
+  }) async {
     final remarksController = TextEditingController();
+    final teamController = TextEditingController();
+    final resolutionController = TextEditingController();
+
+    String title;
+    Widget dialogBody;
+
+    if (newStatus == 'ACKNOWLEDGED') {
+      title = 'Acknowledge Incident #$id';
+      dialogBody = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Confirm receipt and acknowledge that this emergency incident is actively being handled by the command desk.',
+            style: TextStyle(fontSize: 13, height: 1.4),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: remarksController,
+            decoration: const InputDecoration(
+              labelText: 'Acknowledgement Notes (Optional)',
+              hintText: 'e.g. Officer reviewing nearby CCTV; patrol alerted',
+              border: OutlineInputBorder(),
+            ),
+            maxLines: 2,
+          ),
+        ],
+      );
+    } else if (newStatus == 'DISPATCHED') {
+      title = 'Dispatch Unit to Incident #$id';
+      dialogBody = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Assign an operational field responder team and dispatch to coordinates immediately:',
+            style: TextStyle(fontSize: 13, height: 1.4),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: teamController,
+            decoration: const InputDecoration(
+              labelText: 'Assigned Responder Unit *',
+              hintText: 'e.g. PCR Unit 4, Ambulance Bravo, QRT Sector 2',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: remarksController,
+            decoration: const InputDecoration(
+              labelText: 'Operational Dispatch Notes',
+              hintText: 'e.g. Approach via Ramkund North gate; medical kit ready',
+              border: OutlineInputBorder(),
+            ),
+            maxLines: 2,
+          ),
+        ],
+      );
+    } else {
+      title = 'Resolve Incident #$id';
+      dialogBody = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Record the official resolution summary to conclude this emergency response:',
+            style: TextStyle(fontSize: 13, height: 1.4),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: resolutionController,
+            decoration: const InputDecoration(
+              labelText: 'Resolution Summary *',
+              hintText: 'e.g. First aid given; pilgrim safely reunited with family',
+              border: OutlineInputBorder(),
+            ),
+            maxLines: 3,
+          ),
+        ],
+      );
+    }
+
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
-        title: Text('Update Incident #$id Status'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Setting status to $newStatus.'),
-            const SizedBox(height: 12),
-            TextField(
-              controller: remarksController,
-              decoration: const InputDecoration(
-                labelText: 'Operational Remarks',
-                hintText: 'e.g. PCR Unit 4 deployed to Ramkund North gate',
-                border: OutlineInputBorder(),
-              ),
-              maxLines: 2,
-            ),
-          ],
-        ),
+        title: Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+        content: SingleChildScrollView(child: dialogBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
             child: const Text('Cancel'),
           ),
           ElevatedButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () {
+              if (newStatus == 'DISPATCHED' && teamController.text.trim().isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Please enter an assigned responder unit')),
+                );
+                return;
+              }
+              if (newStatus == 'RESOLVED' && resolutionController.text.trim().isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('Please enter resolution summary')),
+                );
+                return;
+              }
+              Navigator.pop(context, true);
+            },
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFFF7A00),
+              backgroundColor: newStatus == 'RESOLVED'
+                  ? Colors.green.shade700
+                  : const Color(0xFFB71C1C),
               foregroundColor: Colors.white,
             ),
-            child: const Text('Confirm'),
+            child: Text(newStatus == 'RESOLVED' ? 'Confirm Resolution' : 'Confirm'),
           ),
         ],
       ),
@@ -174,6 +297,12 @@ class _AuthorityResponderScreenState
         remarks: remarksController.text.trim().isNotEmpty
             ? remarksController.text.trim()
             : null,
+        assignedTeam: teamController.text.trim().isNotEmpty
+            ? teamController.text.trim()
+            : null,
+        resolutionNotes: resolutionController.text.trim().isNotEmpty
+            ? resolutionController.text.trim()
+            : null,
       );
 
       if (res.statusCode == 200) {
@@ -187,7 +316,7 @@ class _AuthorityResponderScreenState
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Update failed: $e')),
+          SnackBar(content: Text('Status update rejected: $e')),
         );
       }
     }
@@ -215,6 +344,13 @@ class _AuthorityResponderScreenState
     }
   }
 
+  String _formatTime(DateTime dt) {
+    final h = dt.hour.toString().padLeft(2, '0');
+    final m = dt.minute.toString().padLeft(2, '0');
+    final s = dt.second.toString().padLeft(2, '0');
+    return '$h:$m:$s';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -227,7 +363,7 @@ class _AuthorityResponderScreenState
           if (_isAuthenticated) ...[
             IconButton(
               icon: const Icon(Icons.refresh),
-              onPressed: _fetchAlerts,
+              onPressed: () => _fetchAlerts(),
               tooltip: 'Refresh Incidents',
             ),
             IconButton(
@@ -291,6 +427,7 @@ class _AuthorityResponderScreenState
                   controller: _usernameController,
                   decoration: const InputDecoration(
                     labelText: 'Officer Username / ID',
+                    hintText: 'Enter registered authority username',
                     prefixIcon: Icon(Icons.person),
                     border: OutlineInputBorder(),
                   ),
@@ -301,6 +438,7 @@ class _AuthorityResponderScreenState
                   obscureText: true,
                   decoration: const InputDecoration(
                     labelText: 'Password',
+                    hintText: 'Enter secure password',
                     prefixIcon: Icon(Icons.lock),
                     border: OutlineInputBorder(),
                   ),
@@ -345,7 +483,7 @@ class _AuthorityResponderScreenState
           ),
           const SizedBox(height: 24),
           const Text(
-            'QUICK VERIFIED DEMO LOGINS',
+            'DEMO OFFICER PRESETS (TESTING ONLY)',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 11,
@@ -363,17 +501,29 @@ class _AuthorityResponderScreenState
               ActionChip(
                 avatar: const Icon(Icons.local_police, size: 16),
                 label: const Text('Police Control'),
-                onPressed: () => _login('police_control', 'PoliceDuty2027!'),
+                onPressed: () {
+                  _usernameController.text = 'police_control';
+                  _passwordController.text = 'PoliceDuty2027!';
+                  _login('police_control', 'PoliceDuty2027!');
+                },
               ),
               ActionChip(
                 avatar: const Icon(Icons.medical_services, size: 16),
                 label: const Text('Medical Control'),
-                onPressed: () => _login('medical_control', 'MedicalDuty2027!'),
+                onPressed: () {
+                  _usernameController.text = 'medical_control';
+                  _passwordController.text = 'MedicalDuty2027!';
+                  _login('medical_control', 'MedicalDuty2027!');
+                },
               ),
               ActionChip(
                 avatar: const Icon(Icons.admin_panel_settings, size: 16),
                 label: const Text('Disaster Admin'),
-                onPressed: () => _login('admin', 'KumbhAdmin2027!'),
+                onPressed: () {
+                  _usernameController.text = 'admin';
+                  _passwordController.text = 'KumbhAdmin2027!';
+                  _login('admin', 'KumbhAdmin2027!');
+                },
               ),
             ],
           ),
@@ -434,34 +584,81 @@ class _AuthorityResponderScreenState
           ),
         ),
 
-        // Filter Bar
+        // Live Sync Status Indicator
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          color: Colors.white,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+          color: const Color(0xFFFBE9E7),
           child: Row(
             children: [
-              _buildFilterChip('ALL'),
-              const SizedBox(width: 8),
-              _buildFilterChip('RECEIVED'),
-              const SizedBox(width: 8),
-              _buildFilterChip('DISPATCHED'),
-              const SizedBox(width: 8),
-              _buildFilterChip('RESOLVED'),
+              const Icon(Icons.fiber_manual_record, size: 10, color: Colors.green),
+              const SizedBox(width: 6),
+              Text(
+                _lastRefreshedAt != null
+                    ? 'Live Incident Feed · Synced ${_formatTime(_lastRefreshedAt!)}'
+                    : 'Live Incident Feed · Connecting...',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Colors.brown.shade800,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const Spacer(),
+              const Text(
+                'Auto-refresh (15s)',
+                style: TextStyle(fontSize: 10, color: Colors.black45),
+              ),
             ],
+          ),
+        ),
+
+        // Filter Bar (Horizontal scroll to prevent small screen overflows)
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          color: Colors.white,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                _buildFilterChip('ALL'),
+                const SizedBox(width: 8),
+                _buildFilterChip('RECEIVED'),
+                const SizedBox(width: 8),
+                _buildFilterChip('ACKNOWLEDGED'),
+                const SizedBox(width: 8),
+                _buildFilterChip('DISPATCHED'),
+                const SizedBox(width: 8),
+                _buildFilterChip('RESOLVED'),
+              ],
+            ),
           ),
         ),
 
         // Incidents List
         Expanded(
           child: RefreshIndicator(
-            onRefresh: _fetchAlerts,
+            onRefresh: () => _fetchAlerts(),
             child: _isLoading && _sosAlerts.isEmpty
                 ? const Center(child: CircularProgressIndicator())
                 : _sosAlerts.isEmpty
-                    ? const Center(
-                        child: Text(
-                          'No emergency alerts matching current filter.',
-                          style: TextStyle(color: Colors.black54),
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24.0),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.check_circle_outline,
+                                  size: 48, color: Colors.grey.shade400),
+                              const SizedBox(height: 12),
+                              Text(
+                                _activeFilter == 'ALL'
+                                    ? 'No emergency alerts registered.'
+                                    : 'No emergency alerts in $_activeFilter status.',
+                                textAlign: TextAlign.center,
+                                style: const TextStyle(
+                                    color: Colors.black54, fontSize: 14),
+                              ),
+                            ],
+                          ),
                         ),
                       )
                     : ListView.builder(
@@ -509,11 +706,16 @@ class _AuthorityResponderScreenState
   Widget _buildIncidentCard(Map<String, dynamic> alert) {
     final int id = alert['id'] ?? 0;
     final String status = alert['status'] ?? 'RECEIVED';
+    final String emergencyType = alert['emergency_type'] ?? 'GENERAL';
     final String contactName = alert['contact_name'] ?? 'Anonymous Pilgrim';
     final String contactPhone = alert['contact_phone'] ?? '';
     final double? lat = (alert['latitude'] as num?)?.toDouble();
     final double? lng = (alert['longitude'] as num?)?.toDouble();
+    final String? locationAddress = alert['location_address'];
     final String remarks = alert['remarks'] ?? '';
+    final String? assignedTeam = alert['assigned_team'];
+    final String? responderName = alert['responder_name'];
+    final String? resolutionNotes = alert['resolution_notes'];
     final String time = alert['created_at'] ?? '';
 
     Color statusColor;
@@ -521,8 +723,19 @@ class _AuthorityResponderScreenState
       statusColor = Colors.green.shade700;
     } else if (status == 'DISPATCHED') {
       statusColor = Colors.orange.shade800;
+    } else if (status == 'ACKNOWLEDGED') {
+      statusColor = Colors.amber.shade800;
     } else {
       statusColor = Colors.red.shade700;
+    }
+
+    IconData typeIcon = Icons.warning_amber_rounded;
+    if (emergencyType.contains('MED')) {
+      typeIcon = Icons.medical_services;
+    } else if (emergencyType.contains('POLICE')) {
+      typeIcon = Icons.local_police;
+    } else if (emergencyType.contains('FIRE')) {
+      typeIcon = Icons.local_fire_department;
     }
 
     return Container(
@@ -544,13 +757,19 @@ class _AuthorityResponderScreenState
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                'INCIDENT #$id',
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13,
-                  color: Colors.black87,
-                ),
+              Row(
+                children: [
+                  Icon(typeIcon, size: 16, color: statusColor),
+                  const SizedBox(width: 6),
+                  Text(
+                    'INCIDENT #$id · $emergencyType',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 13,
+                      color: Colors.black87,
+                    ),
+                  ),
+                ],
               ),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
@@ -574,11 +793,12 @@ class _AuthorityResponderScreenState
             children: [
               const Icon(Icons.person, size: 16, color: Colors.black54),
               const SizedBox(width: 6),
-              Text(
-                contactName,
-                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+              Expanded(
+                child: Text(
+                  contactName,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                ),
               ),
-              const Spacer(),
               if (time.isNotEmpty)
                 Text(
                   time.length > 16 ? time.substring(0, 16) : time,
@@ -597,7 +817,21 @@ class _AuthorityResponderScreenState
               ),
             ],
           ),
-          if (lat != null && lng != null) ...[
+          if (locationAddress != null && locationAddress.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                const Icon(Icons.location_on, size: 16, color: Colors.red),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    locationAddress,
+                    style: const TextStyle(fontSize: 12, color: Colors.black87),
+                  ),
+                ),
+              ],
+            ),
+          ] else if (lat != null && lng != null) ...[
             const SizedBox(height: 6),
             Row(
               children: [
@@ -610,13 +844,42 @@ class _AuthorityResponderScreenState
               ],
             ),
           ],
+          if (assignedTeam != null && assignedTeam.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                const Icon(Icons.badge, size: 16, color: Colors.indigo),
+                const SizedBox(width: 6),
+                Text(
+                  'Assigned Unit: $assignedTeam',
+                  style: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.bold, color: Colors.indigo),
+                ),
+              ],
+            ),
+          ],
+          if (responderName != null && responderName.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                const Icon(Icons.shield_outlined, size: 16, color: Colors.black54),
+                const SizedBox(width: 6),
+                Text(
+                  'Dispatch Officer: $responderName',
+                  style: const TextStyle(fontSize: 12, color: Colors.black87),
+                ),
+              ],
+            ),
+          ],
           if (remarks.isNotEmpty) ...[
             const SizedBox(height: 8),
             Container(
+              width: double.infinity,
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
                 color: Colors.grey.shade50,
                 borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: Colors.grey.shade200),
               ),
               child: Text(
                 remarks,
@@ -624,8 +887,36 @@ class _AuthorityResponderScreenState
               ),
             ),
           ],
+          if (resolutionNotes != null && resolutionNotes.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: Colors.green.shade50,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: Colors.green.shade200),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.check_circle, size: 16, color: Colors.green),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Resolution: $resolutionNotes',
+                      style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.green.shade900,
+                          fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
-          // Action Buttons: Call, Navigate, Transition Status
+          // Actions based on strict state machine: RECEIVED -> ACKNOWLEDGED -> DISPATCHED -> RESOLVED
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -650,9 +941,19 @@ class _AuthorityResponderScreenState
                     foregroundColor: Colors.blue.shade800,
                   ),
                 ),
-              if (status == 'RECEIVED')
+              if (status == 'RECEIVED') ...[
                 ElevatedButton.icon(
-                  onPressed: () => _updateAlertStatus(id, 'DISPATCHED'),
+                  onPressed: () => _updateAlertStatus(id, 'ACKNOWLEDGED', currentStatus: status),
+                  icon: const Icon(Icons.done, size: 14),
+                  label: const Text('Acknowledge'),
+                  style: ElevatedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    backgroundColor: Colors.amber.shade800,
+                    foregroundColor: Colors.white,
+                  ),
+                ),
+                ElevatedButton.icon(
+                  onPressed: () => _updateAlertStatus(id, 'DISPATCHED', currentStatus: status),
                   icon: const Icon(Icons.send, size: 14),
                   label: const Text('Dispatch Team'),
                   style: ElevatedButton.styleFrom(
@@ -661,10 +962,33 @@ class _AuthorityResponderScreenState
                     foregroundColor: Colors.white,
                   ),
                 ),
-              if (status == 'DISPATCHED' || status == 'RECEIVED')
+              ],
+              if (status == 'ACKNOWLEDGED') ...[
                 ElevatedButton.icon(
-                  onPressed: () => _updateAlertStatus(id, 'RESOLVED'),
-                  icon: const Icon(Icons.check, size: 14),
+                  onPressed: () => _updateAlertStatus(id, 'DISPATCHED', currentStatus: status),
+                  icon: const Icon(Icons.send, size: 14),
+                  label: const Text('Dispatch Team'),
+                  style: ElevatedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    backgroundColor: Colors.orange.shade800,
+                    foregroundColor: Colors.white,
+                  ),
+                ),
+                ElevatedButton.icon(
+                  onPressed: () => _updateAlertStatus(id, 'RESOLVED', currentStatus: status),
+                  icon: const Icon(Icons.check_circle_outline, size: 14),
+                  label: const Text('Mark Resolved'),
+                  style: ElevatedButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    backgroundColor: Colors.green.shade700,
+                    foregroundColor: Colors.white,
+                  ),
+                ),
+              ],
+              if (status == 'DISPATCHED')
+                ElevatedButton.icon(
+                  onPressed: () => _updateAlertStatus(id, 'RESOLVED', currentStatus: status),
+                  icon: const Icon(Icons.check_circle, size: 14),
                   label: const Text('Mark Resolved'),
                   style: ElevatedButton.styleFrom(
                     visualDensity: VisualDensity.compact,

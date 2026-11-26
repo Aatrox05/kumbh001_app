@@ -126,6 +126,30 @@ CREATE TABLE IF NOT EXISTS parking_facilities (
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS lost_found_reports (
+    id SERIAL PRIMARY KEY,
+    user_id INTEGER REFERENCES users(id),
+    client_reference_id VARCHAR(100) UNIQUE,
+    report_type VARCHAR(50) NOT NULL,
+    person_or_item_name VARCHAR(255) NOT NULL,
+    description TEXT,
+    age INTEGER,
+    gender VARCHAR(20),
+    last_seen_location VARCHAR(255),
+    contact_phone VARCHAR(50) NOT NULL,
+    status VARCHAR(50) DEFAULT 'PENDING_REVIEW',
+    image_url TEXT,
+    is_synced INTEGER DEFAULT 1,
+    moderated_by INTEGER REFERENCES users(id),
+    moderated_at TIMESTAMP WITH TIME ZONE,
+    moderation_notes TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_lost_found_status ON lost_found_reports(status, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_lost_found_client_ref ON lost_found_reports(client_reference_id);
+
 -- Indexing Strategy for High-Performance Queries & Incremental Sync
 CREATE INDEX IF NOT EXISTS idx_sync_changes_version ON sync_changes(version);
 CREATE INDEX IF NOT EXISTS idx_announcements_status_priority ON announcements(status, priority, published_at DESC);

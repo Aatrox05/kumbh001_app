@@ -44,6 +44,11 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
+# Android Keystore and Signing Credentials
+key.properties
+*.keystore
+*.jks
+
 # Firebase Services Credentials & API Keys
 **/android/app/google-services.json
 **/ios/Runner/GoogleService-Info.plist

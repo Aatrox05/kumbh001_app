@@ -1,14 +1,14 @@
 {
-  "generatedAt": "2026-09-18T21:07:56.242Z",
+  "generatedAt": "2026-11-21T11:41:23.450Z",
   "files": {
-    "src/app.js": "4ca3a3e9dde404eea8d1bb84a88f931b665e692e87e7b89642eef66e9a96e91a",
-    "src/middleware/auth.js": "48b169984eef4f6577e0ad47b06b7f4f0f1f2f1c46cf63c79954db99303a4452",
-    "src/middleware/securityGuard.js": "a523b0d8d4193e8fbe88e664c2c019afc0702f96a6a7be89096be3d640918202",
-    "src/routes/sos.js": "01def388511cab7dce95e9959dc9da525929ae76d25e6b537d3f630264ee92b0",
-    "src/routes/announcements.js": "bd4429d47ab87357a681c81e0c8aa15f3606d3e432795efa3287a1da716a3a48",
+    "src/app.js": "32af2ff30284a4bfe0a16ac0790f66c6d831281ef5bd4ccc8c1b70f7cdd5fe4e",
+    "src/middleware/auth.js": "ebe8292340a00c08a90d3ba14b984f589c96efdd1ec3296a0afd195f612f988f",
+    "src/middleware/securityGuard.js": "c50ca67b816576b5adea2f0d4d91b65624c96b2a8ff6e0ba44ef7be2a5cbf635",
+    "src/routes/sos.js": "99cb01b2b2992e603d5be4bf76e5a5a0d657d2cf7e468a8f36c408dc0284072e",
+    "src/routes/announcements.js": "3feb7ea8c9be4f271a66b505343c110780e1996696f006eb7842908a85480543",
     "src/routes/sync.js": "fd91faedcbca410d542e63f465b01658dbcaee15dcd8a0d5fd88885b5f3dd8cf",
-    "src/routes/security.js": "85574e97d220d4daed48cad0fae0c581f7a91282cb1edb3b5c6f6748f909cd4d",
-    "src/config/database.js": "699e0a2c9836c1fe4d09f7a9702eba5e34703166098f4b0a5446a4cb048f6975",
+    "src/routes/security.js": "9dc628179eeb558e890eb6755c7ac64a19fead50234dea81046aab6405416878",
+    "src/config/database.js": "68a518e94d1de5c43a57214e530bb3043e74fec9b0c6f7b408ddbc498e1b05fe",
     "src/services/securityLockService.js": "eefb29a41251e4dc85a2dbd13360284a4ffe86bddc03f87ef9e5140da891bce9",
     "src/services/webIngester.js": "b2383205e38a5a416455221bdab8c909d475e38c73b4c8660c46fc6712bdc52e"
   }

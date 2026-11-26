@@ -24,6 +24,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
     'Temples',
     'Parking',
     'Hotels',
+    'Restaurants',
     'Help Centers',
   ];
 
@@ -54,6 +55,44 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
     return cat != 'All' || crowd != 'All' || !verified;
   }
 
+  String _localizedCategory(AppLocalizations l10n, String cat) {
+    switch (cat.toLowerCase()) {
+      case 'all':
+        return l10n.categoryAll;
+      case 'ghats':
+      case 'ghat':
+        return l10n.categoryGhats;
+      case 'temples':
+      case 'temple':
+        return l10n.categoryTemples;
+      case 'parking':
+        return l10n.categoryParking;
+      case 'hotels':
+        return l10n.categoryHotels;
+      case 'restaurants':
+        return l10n.categoryRestaurants;
+      case 'help centers':
+        return l10n.categoryHelpCenters;
+      default:
+        return cat;
+    }
+  }
+
+  String _localizedCrowd(AppLocalizations l10n, String level) {
+    switch (level.toLowerCase()) {
+      case 'all':
+        return l10n.categoryAll;
+      case 'low':
+        return l10n.crowdLow;
+      case 'medium':
+        return l10n.crowdMedium;
+      case 'high':
+        return l10n.crowdHigh;
+      default:
+        return level;
+    }
+  }
+
   // ── build ─────────────────────────────────────────────────────────────────
 
   @override
@@ -72,17 +111,19 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
             // ── Hero banner ─────────────────────────────────────────────
             Stack(
               children: [
-                Container(
+                SizedBox(
                   height: 200,
                   width: double.infinity,
-                  decoration: const BoxDecoration(
-                    color: Colors.grey,
-                    image: DecorationImage(
-                      image: AssetImage('assets/images/ghat_dawn.jpg'),
-                      fit: BoxFit.cover,
-                    ),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      const SmartImage(
+                        source: 'assets/images/ghat_dawn.jpg',
+                        fit: BoxFit.cover,
+                      ),
+                      Container(color: Colors.black.withValues(alpha: 0.4)),
+                    ],
                   ),
-                  child: Container(color: Colors.black.withValues(alpha: 0.4)),
                 ),
                 SafeArea(
                   child: Padding(
@@ -94,25 +135,25 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                           onTap: () => Navigator.pop(context),
                           child: const CircleAvatar(
                             backgroundColor: Colors.white,
-                            child:
-                                Icon(Icons.arrow_back, color: Colors.black),
+                            child: Icon(Icons.arrow_back, color: Colors.black),
                           ),
                         ),
                         const SizedBox(height: 40),
+                        // Updated heading to match design spec
                         Text(
-                          l10n.discover,
+                          l10n.explorePlacesTitle,
                           style: const TextStyle(
                             fontSize: 32,
                             fontWeight: FontWeight.bold,
                             color: Colors.white,
                           ),
                         ),
+                        const SizedBox(height: 4),
                         Text(
-                          l10n.interestingPlaces,
+                          l10n.explorePlacesSubtitle,
                           style: const TextStyle(
-                            fontSize: 32,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
+                            fontSize: 16,
+                            color: Colors.white70,
                           ),
                         ),
                       ],
@@ -145,9 +186,8 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                       ref.read(placesSearchQueryProvider.notifier).state = val;
                     },
                     decoration: InputDecoration(
-                      hintText: l10n.searchLocation,
-                      prefixIcon:
-                          const Icon(Icons.search, color: Colors.grey),
+                      hintText: l10n.searchPlacesOrServices,
+                      prefixIcon: const Icon(Icons.search, color: Colors.grey),
                       // FIX: clear button appears when text is present
                       suffixIcon: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -156,12 +196,11 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                             IconButton(
                               icon: const Icon(Icons.close,
                                   color: Colors.grey, size: 18),
-                              tooltip: 'Clear search',
+                              tooltip: l10n.clearSearch,
                               onPressed: () {
                                 _searchController.clear();
                                 ref
-                                    .read(
-                                        placesSearchQueryProvider.notifier)
+                                    .read(placesSearchQueryProvider.notifier)
                                     .state = '';
                                 setState(() {});
                               },
@@ -177,9 +216,8 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                                       ? const Color(0xFFEA7A1A)
                                       : Colors.grey,
                                 ),
-                                tooltip: 'Filters',
-                                onPressed: () =>
-                                    _openFilterSheet(context, ref),
+                                tooltip: l10n.filters,
+                                onPressed: () => _openFilterSheet(context, ref),
                               ),
                               if (hasFilters)
                                 const Positioned(
@@ -195,8 +233,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                         ],
                       ),
                       border: InputBorder.none,
-                      contentPadding:
-                          const EdgeInsets.symmetric(vertical: 16),
+                      contentPadding: const EdgeInsets.symmetric(vertical: 16),
                     ),
                     onSubmitted: (_) => setState(() {}),
                   ),
@@ -222,12 +259,11 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                       children: [
                         for (final cat in _categories)
                           _buildCategoryChip(
-                            cat,
+                            _localizedCategory(l10n, cat),
                             selectedCategory == cat,
                             () {
                               ref
-                                  .read(
-                                      placesSelectedCategoryProvider.notifier)
+                                  .read(placesSelectedCategoryProvider.notifier)
                                   .state = cat;
                             },
                           ),
@@ -243,64 +279,107 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
             // ── Places grid ─────────────────────────────────────────────
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16.0),
-              child: placesAsync.when(
-                data: (places) {
-                  if (places.isEmpty) {
-                    // FIX: proper empty state with illustration
-                    return SizedBox(
-                      height: 220,
-                      child: Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.search_off,
-                                size: 64,
-                                color: Colors.orange.shade200),
-                            const SizedBox(height: 12),
-                            const Text(
-                              'No places match your filters.',
-                              style: TextStyle(
-                                color: Colors.black54,
-                                fontSize: 15,
-                              ),
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 350),
+                child: placesAsync.when(
+                  data: (places) {
+                    // Temporary UI preview mode – show three hard‑coded places when the real data is empty.
+                    const bool previewMode = true;
+                    final List<Place> displayPlaces = (places.isEmpty && previewMode)
+                        ? [
+                            Place(
+                              id: 1001,
+                              name: 'Trimbakeshwar Temple',
+                              imageUrl: 'assets/images/event_sample.jpg',
+                              distanceKm: 12,
+                              crowdLevel: 'Low',
+                              category: 'Temple',
+                              description: 'Ancient temple on the banks of the Godavari, a major pilgrimage site.',
+                              latitude: 0.0,
+                              longitude: 0.0,
                             ),
-                            const SizedBox(height: 4),
-                            const Text(
-                              'Try adjusting or clearing the filters.',
-                              style: TextStyle(
-                                color: Colors.black38,
-                                fontSize: 13,
-                              ),
+                            Place(
+                              id: 1002,
+                              name: 'Ramkund',
+                              imageUrl: 'assets/images/ghat_dawn.jpg',
+                              distanceKm: 3,
+                              crowdLevel: 'Medium',
+                              category: 'Ghat',
+                              description: 'Historic ghat on the Godavari River in Panchavati.',
+                              latitude: 0.0,
+                              longitude: 0.0,
                             ),
-                          ],
+                            Place(
+                              id: 1003,
+                              name: 'Sula Vineyards',
+                              imageUrl: 'assets/images/event_sample.jpg',
+                              distanceKm: 15,
+                              crowdLevel: 'High',
+                              category: 'Places',
+                              description: 'Scenic vineyard offering tours and tastings.',
+                              latitude: 0.0,
+                              longitude: 0.0,
+                            ),
+                          ]
+                        : places;
+                    if (displayPlaces.isEmpty) {
+                      return SizedBox(
+                        key: ValueKey('places_empty_${places.hashCode}'),
+                        height: 220,
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.search_off,
+                                  size: 64, color: Colors.orange.shade200),
+                              const SizedBox(height: 12),
+                              Text(
+                                l10n.noPlacesMatch,
+                                style: const TextStyle(
+                                  color: Colors.black54,
+                                  fontSize: 15,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                l10n.tryAdjustingFilters,
+                                style: const TextStyle(
+                                  color: Colors.black38,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
+                      );
+                    }
+                    return GridView.builder(
+                      key: ValueKey('places_grid_${displayPlaces.length}_${displayPlaces.hashCode}'),
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: displayPlaces.length,
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: 2,
+                        childAspectRatio: 0.75,
+                        mainAxisSpacing: 16,
+                        crossAxisSpacing: 16,
                       ),
+                      itemBuilder: (context, idx) {
+                        final p = displayPlaces[idx];
+                        return _buildPlaceCard(p);
+                      },
                     );
-                  }
-                  return GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: places.length,
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      childAspectRatio: 0.75,
-                      mainAxisSpacing: 16,
-                      crossAxisSpacing: 16,
-                    ),
-                    itemBuilder: (context, idx) {
-                      final p = places[idx];
-                      return _buildPlaceCard(p);
-                    },
-                  );
-                },
-                loading: () => const SizedBox(
-                  height: 150,
-                  child: Center(child: CircularProgressIndicator()),
-                ),
-                error: (err, stack) => SizedBox(
-                  height: 150,
-                  child: Center(child: Text('Error: $err')),
+                  },
+                  loading: () => SizedBox(
+                    key: UniqueKey(),
+                    child: _buildSkeletonGrid(),
+                  ),
+                  error: (err, stack) => SizedBox(
+                    key: UniqueKey(),
+                    height: 150,
+                    child: Center(child: Text('Error: $err')),
+                  ),
                 ),
               ),
             ),
@@ -313,22 +392,19 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    l10n.bestDelicacies,
-                    style: const TextStyle(
-                        fontSize: 18, fontWeight: FontWeight.bold),
+                  Expanded(
+                    child: Text(
+                      l10n.bestDelicacies,
+                      style: const TextStyle(
+                          fontSize: 18, fontWeight: FontWeight.bold),
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ),
                   // FIX: viewAll now tappable
                   GestureDetector(
-                    onTap: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                              'Delicacies list coming soon!'),
-                          duration: Duration(seconds: 2),
-                        ),
-                      );
-                    },
+                    onTap: () => ref
+                        .read(placesSelectedCategoryProvider.notifier)
+                        .state = 'Restaurants',
                     child: Text(
                       l10n.viewAll,
                       style: const TextStyle(
@@ -342,66 +418,147 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16.0),
-              child: Card(
-                elevation: 3,
-                shadowColor: Colors.black12,
-                color: const Color(0xFFFFF3E0),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side:
-                      const BorderSide(color: Color(0xFFEA7A1A), width: 0.8),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Container(
-                        width: 72,
-                        height: 72,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFFFFE0B2),
+            // Best Delicacies — horizontal scroll of restaurant place cards
+            SizedBox(
+              height: 220,
+              child: FutureBuilder<List<Place>>(
+                future: ref
+                    .read(placeRepositoryProvider)
+                    .getPlaces(category: 'RESTAURANTS'),
+                builder: (context, snap) {
+                  if (snap.connectionState == ConnectionState.waiting) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  final items = snap.data ?? [];
+                  if (items.isEmpty) {
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Card(
+                        elevation: 3,
+                        shadowColor: Colors.black12,
+                        color: const Color(0xFFFFF3E0),
+                        shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(16),
+                          side: const BorderSide(
+                              color: Color(0xFFEA7A1A), width: 0.8),
                         ),
-                        child: const Center(
-                          child: Icon(
-                            Icons.restaurant_menu,
-                            color: Color(0xFFEA7A1A),
-                            size: 48,
+                        child: Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 72,
+                                height: 72,
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFE0B2),
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                                child: const Icon(Icons.restaurant_menu,
+                                    color: Color(0xFFEA7A1A), size: 40),
+                              ),
+                              const SizedBox(width: 16),
+                              Expanded(
+                                child: Text(
+                                  l10n.foodDataSyncing,
+                                  style: const TextStyle(
+                                      fontSize: 13, color: Colors.black54),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                      const SizedBox(width: 16),
-                      // FIX: use l10n for both strings
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              l10n.bestDelicacies,
-                              style: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                color: Color(0xFFEA7A1A),
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            const Text(
-                              'Verified information on Nashik food & eateries is currently being curated by authorities. Please check back soon.',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: Colors.black54,
-                                height: 1.4,
-                              ),
-                            ),
-                          ],
+                    );
+                  }
+                  return ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    itemCount: items.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 12),
+                    itemBuilder: (context, idx) {
+                      final p = items[idx];
+                      return GestureDetector(
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                              builder: (_) => PlaceDetailScreen(place: p)),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
+                        child: Container(
+                          width: 160,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(16),
+                            boxShadow: const [
+                              BoxShadow(
+                                  color: Colors.black12,
+                                  blurRadius: 4,
+                                  offset: Offset(0, 2))
+                            ],
+                            border: Border.all(
+                                color: const Color(0xFFEA7A1A)
+                                    .withValues(alpha: 0.4)),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              ClipRRect(
+                                borderRadius: const BorderRadius.vertical(
+                                    top: Radius.circular(15)),
+                                child: SmartImage(
+                                  source: p.imageUrl,
+                                  height: 110,
+                                  width: 160,
+                                  fit: BoxFit.cover,
+                                  provenance: p.imageUrl.startsWith('http')
+                                      ? ImageProvenance.networkVerified
+                                      : ImageProvenance.assetVerified,
+                                  fallback:
+                                      const PlaceImageFallback(isFood: true),
+                                ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.all(8.0),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      p.name,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13,
+                                        color: Color(0xFFEA7A1A),
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Row(
+                                      children: [
+                                        const Icon(Icons.location_on_outlined,
+                                            size: 11, color: Colors.green),
+                                        const SizedBox(width: 2),
+                                        Expanded(
+                                          child: Text(
+                                            p.description,
+                                            style: const TextStyle(
+                                                fontSize: 10,
+                                                color: Colors.black54),
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  );
+                },
               ),
             ),
 
@@ -414,8 +571,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
 
   // ── Category chip ──────────────────────────────────────────────────────────
 
-  Widget _buildCategoryChip(
-      String label, bool isSelected, VoidCallback onTap) {
+  Widget _buildCategoryChip(String label, bool isSelected, VoidCallback onTap) {
     return Padding(
       padding: const EdgeInsets.only(right: 8.0),
       child: InkWell(
@@ -423,17 +579,13 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
         onTap: onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
-          padding:
-              const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           decoration: ShapeDecoration(
-            color:
-                isSelected ? const Color(0xFFFF8A65) : Colors.white,
+            color: isSelected ? const Color(0xFFEA7A1A) : const Color(0xFFF6E9E9),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(20),
               side: BorderSide(
-                color: isSelected
-                    ? Colors.transparent
-                    : Colors.black12,
+                color: isSelected ? Colors.transparent : const Color(0xFFEA7A1A).withValues(alpha: 0.4),
               ),
             ),
             shadows: const [
@@ -447,11 +599,8 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
           child: Text(
             label,
             style: TextStyle(
-              color:
-                  isSelected ? Colors.white : Colors.black54,
-              fontWeight: isSelected
-                  ? FontWeight.bold
-                  : FontWeight.normal,
+              color: isSelected ? Colors.white : const Color(0xFF333333),
+              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
             ),
           ),
         ),
@@ -462,6 +611,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
   // ── Place card ────────────────────────────────────────────────────────────
 
   Widget _buildPlaceCard(Place p) {
+    final l10n = AppLocalizations.of(context)!;
     final isFav = _favourites.contains(p.id);
 
     return GestureDetector(
@@ -480,9 +630,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
           borderRadius: BorderRadius.circular(16),
           boxShadow: const [
             BoxShadow(
-                color: Colors.black12,
-                blurRadius: 4,
-                offset: Offset(0, 2))
+                color: Colors.black12, blurRadius: 4, offset: Offset(0, 2))
           ],
         ),
         child: Column(
@@ -492,8 +640,8 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
               child: Stack(
                 children: [
                   ClipRRect(
-                    borderRadius: const BorderRadius.vertical(
-                        top: Radius.circular(16)),
+                    borderRadius:
+                        const BorderRadius.vertical(top: Radius.circular(16)),
                     child: SmartImage(
                       source: p.imageUrl,
                       provenance: p.imageUrl.startsWith('http')
@@ -516,14 +664,11 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                         });
                       },
                       child: CircleAvatar(
-                        backgroundColor: isFav
-                            ? Colors.red.shade400
-                            : Colors.white30,
+                        backgroundColor:
+                            isFav ? Colors.red.shade400 : Colors.white30,
                         radius: 14,
                         child: Icon(
-                          isFav
-                              ? Icons.favorite
-                              : Icons.favorite_border,
+                          isFav ? Icons.favorite : Icons.favorite_border,
                           size: 16,
                           color: Colors.white,
                         ),
@@ -571,34 +716,38 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.speed,
-                        size: 12,
-                        color: _crowdIconColor(p.crowdLevel),
-                      ),
-                      const SizedBox(width: 2),
-                      Text(
-                        'Crowd: ${p.crowdLevel}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
+                  if (p.crowdLevel.toLowerCase() != 'unknown') ...[
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.speed,
+                          size: 12,
                           color: _crowdIconColor(p.crowdLevel),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '${p.distanceKm.toStringAsFixed(1)} km away',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Colors.blue,
-                      fontWeight: FontWeight.w500,
+                        const SizedBox(width: 2),
+                        Text(
+                          '${l10n.crowdLabel}: ${_localizedCrowd(l10n, p.crowdLevel)}',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                            color: _crowdIconColor(p.crowdLevel),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
+                  ],
+                  if (p.distanceKm > 0) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      '${p.distanceKm.toStringAsFixed(1)} ${l10n.kmAway}',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.blue,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -624,6 +773,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
   // ── Filter bottom sheet ────────────────────────────────────────────────────
 
   void _openFilterSheet(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -646,8 +796,7 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                 left: 20,
                 right: 20,
                 top: 20,
-                bottom:
-                    MediaQuery.of(sheetContext).viewInsets.bottom + 24,
+                bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 24,
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -657,9 +806,9 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      const Text(
-                        'Filters',
-                        style: TextStyle(
+                      Text(
+                        l10n.filters,
+                        style: const TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.bold,
                         ),
@@ -673,10 +822,9 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
 
                   // Category
                   const SizedBox(height: 8),
-                  const Text(
-                    'Category',
-                    style: TextStyle(
-                        fontSize: 14, fontWeight: FontWeight.w600),
+                  Text(
+                    l10n.categoryLabel,
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 8),
                   Wrap(
@@ -685,52 +833,40 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                     children: filterCategories.map((cat) {
                       final selected = cat == tempCategory;
                       return ChoiceChip(
-                        label: Text(cat),
+                        label: Text(_localizedCategory(l10n, cat)),
                         selected: selected,
                         selectedColor: const Color(0xFFFF8A65),
                         labelStyle: TextStyle(
-                          color: selected
-                              ? Colors.white
-                              : Colors.black87,
-                          fontWeight: selected
-                              ? FontWeight.bold
-                              : FontWeight.normal,
+                          color: selected ? Colors.white : Colors.black87,
+                          fontWeight:
+                              selected ? FontWeight.bold : FontWeight.normal,
                         ),
-                        onSelected: (_) => setSheetState(
-                            () => tempCategory = cat),
+                        onSelected: (_) =>
+                            setSheetState(() => tempCategory = cat),
                       );
                     }).toList(),
                   ),
 
                   // Crowd Level
                   const SizedBox(height: 16),
-                  const Text(
-                    'Crowd Level',
-                    style: TextStyle(
-                        fontSize: 14, fontWeight: FontWeight.w600),
+                  Text(
+                    l10n.crowdLevelLabel,
+                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
                     runSpacing: 8,
-                    children: [
-                      'All',
-                      'Low',
-                      'Medium',
-                      'High'
-                    ].map((level) {
+                    children: ['All', 'Low', 'Medium', 'High'].map((level) {
                       final selected = level == tempCrowd;
                       return ChoiceChip(
-                        label: Text(level),
+                        label: Text(_localizedCrowd(l10n, level)),
                         selected: selected,
                         selectedColor: const Color(0xFFFF8A65),
                         labelStyle: TextStyle(
-                          color: selected
-                              ? Colors.white
-                              : Colors.black87,
-                          fontWeight: selected
-                              ? FontWeight.bold
-                              : FontWeight.normal,
+                          color: selected ? Colors.white : Colors.black87,
+                          fontWeight:
+                              selected ? FontWeight.bold : FontWeight.normal,
                         ),
                         onSelected: (_) =>
                             setSheetState(() => tempCrowd = level),
@@ -744,11 +880,11 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                     children: [
                       Checkbox(
                         value: tempVerifiedOnly,
-                        onChanged: (v) => setSheetState(
-                            () => tempVerifiedOnly = v ?? false),
+                        onChanged: (v) =>
+                            setSheetState(() => tempVerifiedOnly = v ?? false),
                         activeColor: const Color(0xFFEA7A1A),
                       ),
-                      const Text('Show verified places only'),
+                      Text(l10n.showVerifiedOnly),
                     ],
                   ),
 
@@ -761,31 +897,24 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                           // FIX: clear correctly resets to defaults
                           onPressed: () {
                             ref
-                                .read(placesSelectedCategoryProvider
-                                    .notifier)
+                                .read(placesSelectedCategoryProvider.notifier)
                                 .state = 'All';
+                            ref.read(placesCrowdFilterProvider.notifier).state =
+                                'All';
                             ref
-                                .read(
-                                    placesCrowdFilterProvider.notifier)
-                                .state = 'All';
-                            ref
-                                .read(
-                                    placesVerifiedOnlyProvider.notifier)
+                                .read(placesVerifiedOnlyProvider.notifier)
                                 .state = false; // unchecked = no filter
                             Navigator.pop(sheetContext);
                           },
                           style: OutlinedButton.styleFrom(
-                            side: const BorderSide(
-                                color: Color(0xFFEA7A1A)),
+                            side: const BorderSide(color: Color(0xFFEA7A1A)),
                             shape: RoundedRectangleBorder(
-                                borderRadius:
-                                    BorderRadius.circular(10)),
-                            padding: const EdgeInsets.symmetric(
-                                vertical: 14),
+                                borderRadius: BorderRadius.circular(10)),
+                            padding: const EdgeInsets.symmetric(vertical: 14),
                           ),
-                          child: const Text(
-                            'Clear Filters',
-                            style: TextStyle(
+                          child: Text(
+                            l10n.clearFilters,
+                            style: const TextStyle(
                                 color: Color(0xFFEA7A1A),
                                 fontWeight: FontWeight.bold),
                           ),
@@ -796,31 +925,24 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
                         child: ElevatedButton(
                           onPressed: () {
                             ref
-                                .read(placesSelectedCategoryProvider
-                                    .notifier)
+                                .read(placesSelectedCategoryProvider.notifier)
                                 .state = tempCategory;
+                            ref.read(placesCrowdFilterProvider.notifier).state =
+                                tempCrowd;
                             ref
-                                .read(
-                                    placesCrowdFilterProvider.notifier)
-                                .state = tempCrowd;
-                            ref
-                                .read(
-                                    placesVerifiedOnlyProvider.notifier)
+                                .read(placesVerifiedOnlyProvider.notifier)
                                 .state = tempVerifiedOnly;
                             Navigator.pop(sheetContext);
                           },
                           style: ElevatedButton.styleFrom(
-                            backgroundColor:
-                                const Color(0xFFEA7A1A),
+                            backgroundColor: const Color(0xFFEA7A1A),
                             shape: RoundedRectangleBorder(
-                                borderRadius:
-                                    BorderRadius.circular(10)),
-                            padding: const EdgeInsets.symmetric(
-                                vertical: 14),
+                                borderRadius: BorderRadius.circular(10)),
+                            padding: const EdgeInsets.symmetric(vertical: 14),
                           ),
-                          child: const Text(
-                            'Apply',
-                            style: TextStyle(
+                          child: Text(
+                            l10n.apply,
+                            style: const TextStyle(
                                 color: Colors.white,
                                 fontWeight: FontWeight.bold),
                           ),
@@ -836,6 +958,53 @@ class _ExploreScreenState extends ConsumerState<ExploreScreen> {
       },
     );
   }
+
+  Widget _buildSkeletonGrid() {
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      itemCount: 4,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 2,
+        childAspectRatio: 0.75,
+        mainAxisSpacing: 16,
+        crossAxisSpacing: 16,
+      ),
+      itemBuilder: (context, idx) {
+        return Container(
+          decoration: BoxDecoration(
+            color: Colors.orange.shade50.withValues(alpha: 0.6),
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.orange.shade100),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.orange.shade100.withValues(alpha: 0.5),
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(8.0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(height: 12, width: 80, color: Colors.orange.shade100),
+                    const SizedBox(height: 6),
+                    Container(height: 10, width: 50, color: Colors.orange.shade50),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }
 
 // ── Verified badge widget ──────────────────────────────────────────────────────
@@ -845,21 +1014,21 @@ class _VerifiedBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return Container(
-      padding:
-          const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
       decoration: BoxDecoration(
         color: Colors.green.shade600,
         borderRadius: BorderRadius.circular(8),
       ),
-      child: const Row(
+      child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.verified, size: 10, color: Colors.white),
-          SizedBox(width: 2),
+          const Icon(Icons.verified, size: 10, color: Colors.white),
+          const SizedBox(width: 2),
           Text(
-            'Verified',
-            style: TextStyle(
+            l10n.verified,
+            style: const TextStyle(
               color: Colors.white,
               fontSize: 9,
               fontWeight: FontWeight.bold,

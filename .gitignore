@@ -27,11 +27,20 @@ yarn-debug.log*
 yarn-error.log*
 
 # ----- Backend env & database -----
+.env
+.env.*
+!.env.example
+*.env
 backend/.env
+backend/.env.*
+!backend/.env.example
 backend/database.sqlite
 backend/database.sqlite-shm
 backend/database.sqlite-wal
+backend/database_*.sqlite*
+backend/data/
 backend/backups/
+redis/
 
 # ----- Flutter / Dart -----
 kumbh_app/.dart_tool/
@@ -45,3 +54,33 @@ kumbh_app/flutter_01.log
 
 # ----- Logs -----
 *.log
+
+# ----- Build artifacts -----
+*.apk
+*.aab
+*.ipa
+
+# ----- Backup / temp files -----
+*.bak
+*.backup
+*.orig
+*.old
+tmp/
+scripts/
+
+# ----- Debug screenshots and UI dumps -----
+*.png
+!kumbh_app/assets/**/*.png
+dump_check.xml
+*_ui.xml
+*_ui2.xml
+screen_ui.xml
+
+# ----- Uploaded user content (runtime data) -----
+backend/public/uploads/lost-found/*.png
+backend/public/uploads/lost-found/*.jpg
+backend/public/uploads/lost-found/*.jpeg
+!backend/public/uploads/lost-found/.gitkeep
+
+# ----- Android resource backups -----
+kumbh_app/android_resource_backups/
